@@ -15,14 +15,14 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
 const { width } = Dimensions.get('window');
 
-const FULL_PLANT_IMAGES: Record<string, any> = {
-    tulip: require('../../assets/images/Lale_5.png'),
-    rose: require('../../assets/images/gül_5.png'),
-    daffodil: require('../../assets/images/Nergis_5.png'),
-    hyacinth: require('../../assets/images/Sümbül_5.png'),
-    cactus: require('../../assets/images/Kaktüs_5.png'),
-    daisy: require('../../assets/images/Papatya_5.png'),
-    mushroom: require('../../assets/images/Mantar_5.png')
+const badgeMap: Record<string, any> = {
+    tulip: require('../../assets/images/lale_rozet.png'),
+    rose: require('../../assets/images/gul_rozet.png'),
+    daffodil: require('../../assets/images/nergis_rozet.png'),
+    hyacinth: require('../../assets/images/sumbul_rozet.png'),
+    cactus: require('../../assets/images/kaktus_rozet.png'),
+    daisy: require('../../assets/images/papatya_rozet.png'),
+    mushroom: require('../../assets/images/mantar_rozet.png')
 };
 
 const WEEKLY_STATS = [
@@ -150,9 +150,9 @@ export default function ProfileScreen() {
         showOptions();
     };
 
-    // Get unique types of fully grown flowers
+    // Get unique types of fully grown flowers (level >= 5)
     const fullyGrownTypes = Array.from(new Set(
-        plantedFlowers.filter(f => f.growthStage >= 5).map(f => f.type)
+        plantedFlowers.filter(f => (f.currentLevel ?? f.growthStage) >= 5).map(f => f.type)
     ));
 
     const handleBlockUser = (user: Friend) => {
@@ -293,13 +293,13 @@ export default function ProfileScreen() {
                         <View style={styles.section}>
                             <AppText style={[styles.sectionTitle, { color: theme.text }]}>Çiçek Rozetleri</AppText>
                             {fullyGrownTypes.length === 0 ? (
-                                <AppText style={[styles.emptyText, { color: theme.icon }]}>Henüz tam büyümüş bir çiçeğiniz yok.</AppText>
+                                <AppText style={[styles.emptyText, { color: '#9CA3AF' }]}>Henüz tam büyümüş bir çiçeğiniz yok.</AppText>
                             ) : (
                                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.badgesScroll}>
                                     {fullyGrownTypes.map((type, index) => (
                                         <View key={index} style={[styles.badgeContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                                            {FULL_PLANT_IMAGES[type] ? (
-                                                <Image source={FULL_PLANT_IMAGES[type]} style={styles.badgeImage} resizeMode="contain" />
+                                            {badgeMap[type] ? (
+                                                <Image source={badgeMap[type]} style={styles.badgeImage} resizeMode="contain" />
                                             ) : (
                                                 <View style={styles.badgePlaceholder} />
                                             )}
@@ -377,10 +377,10 @@ export default function ProfileScreen() {
                                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.badgesScroll}>
                                     {/* Mock badges for other user */}
                                     <View style={[styles.badgeContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                                        <Image source={require('@/assets/images/Lale_5.png')} style={styles.badgeImage} resizeMode="contain" />
+                                        <Image source={badgeMap['tulip']} style={styles.badgeImage} resizeMode="contain" />
                                     </View>
                                     <View style={[styles.badgeContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                                        <Image source={require('@/assets/images/gül_5.png')} style={styles.badgeImage} resizeMode="contain" />
+                                        <Image source={badgeMap['rose']} style={styles.badgeImage} resizeMode="contain" />
                                     </View>
                                 </ScrollView>
                             </View>
@@ -472,9 +472,9 @@ const styles = StyleSheet.create({
         gap: 16,
     },
     badgeContainer: {
-        width: 80,
-        height: 80,
-        borderRadius: 40,
+        width: 70,
+        height: 70,
+        borderRadius: 35,
         borderWidth: 1,
         justifyContent: 'center',
         alignItems: 'center',
@@ -486,14 +486,14 @@ const styles = StyleSheet.create({
         overflow: 'hidden',
     },
     badgeImage: {
-        width: 60,
-        height: 60,
+        width: 70,
+        height: 70,
     },
     badgePlaceholder: {
-        width: 60,
-        height: 60,
+        width: 70,
+        height: 70,
         backgroundColor: '#eee',
-        borderRadius: 30,
+        borderRadius: 35,
     },
     statsContainer: {
         borderRadius: 16,
