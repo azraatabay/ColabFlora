@@ -1,0 +1,174 @@
+import React from 'react';
+import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import { Image } from 'expo-image';
+import { Store, Droplets, Coins } from 'lucide-react-native';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useEconomyStore } from '@/store/useEconomyStore';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { auth } from '@/firebaseConfig';
+
+const SHOP_ITEMS = [
+    { id: 'water', name: 'Can Suyu', price: 5, icon: Droplets, type: 'water', isImage: false },
+    // Common
+    { id: 'tulip', name: 'Lale Tohumu', price: 30, icon: require('@/assets/images/Lale_1.png'), type: 'seed', isImage: true },
+    { id: 'daffodil', name: 'Nergis Tohumu', price: 40, icon: require('@/assets/images/Nergis_1.png'), type: 'seed', isImage: true },
+    { id: 'daisy', name: 'Papatya Tohumu', price: 50, icon: require('@/assets/images/Papatya_1.png'), type: 'seed', isImage: true },
+    // Rare
+    { id: 'mushroom', name: 'Mantar Tohumu', price: 150, icon: require('@/assets/images/Mantar_1.png'), type: 'seed', isImage: true },
+    { id: 'rose', name: 'Gül Tohumu', price: 200, icon: require('@/assets/images/gül_1.png'), type: 'seed', isImage: true },
+    // Legendary
+    { id: 'hyacinth', name: 'Sümbül Tohumu', price: 400, icon: require('@/assets/images/Sümbül_1.png'), type: 'seed', isImage: true },
+    { id: 'cactus', name: 'Kaktüs Tohumu', price: 500, icon: require('@/assets/images/Kaktüs_1.png'), type: 'seed', isImage: true },
+];
+
+export default function MarketScreen() {
+    const colorScheme = useColorScheme();
+    const theme = Colors[colorScheme ?? 'light'];
+
+    const { flora, spendFlora, addWater, buySeedToInventory } = useEconomyStore();
+
+    const handleBuy = async (item: any) => {
+        const user = auth.currentUser;
+        if (!user) {
+            Alert.alert("Hata", "Lütfen önce giriş yapın.");
+            return;
+        }
+
+        if (flora >= item.price) {
+            if (item.type === 'water') {
+                await buySeedToInventory(user.uid, item.id, item.price, item.type);
+            } else {
+                const success = await buySeedToInventory(user.uid, item.id, item.price, item.type);
+                if (success) {
+                    Alert.alert("Satın Alım Başarılı! 🛍️", `${item.name} Tohum Çantana eklendi!`);
+                }
+            }
+        } else {
+            Alert.alert("Yetersiz Flora", "Bu ürünü almak için daha fazla çalışmalısın.");
+        }
+    };
+
+    return (
+        <View style={[styles.container, { backgroundColor: theme.background }]}>
+            <View style={[styles.header, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+                <Text style={[styles.title, { color: theme.text }]}>Tohum ve Su Marketi</Text>
+                <View style={styles.pointsBadge}>
+                    <Coins size={24} color="#FFD700" style={{ marginRight: 5 }} />
+                    <Text style={[styles.pointsText, { color: theme.text }]}>{flora} Flora</Text>
+                </View>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.listContainer}>
+                {SHOP_ITEMS.map((item) => (
+                    <View key={item.id} style={[styles.itemCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                        <View style={[styles.iconContainer, { backgroundColor: theme.background }]}>
+                            {item.isImage ? (
+                                <Image source={item.icon} style={styles.imageIcon} contentFit="contain" transition={200} />
+                            ) : (
+                                <item.icon size={48} color={item.type === 'water' ? '#4FA7FF' : theme.accent} />
+                            )}
+                        </View>
+                        <View style={styles.itemInfo}>
+                            <Text style={[styles.itemName, { color: theme.text }]}>{item.name}</Text>
+                            <Text style={[styles.itemPrice, { color: theme.icon }]}>{item.price} Flora</Text>
+                        </View>
+                        <TouchableOpacity
+                            style={[
+                                styles.buyButton,
+                                { backgroundColor: flora >= item.price ? theme.primary : theme.border }
+                            ]}
+                            onPress={() => handleBuy(item)}
+                            disabled={flora < item.price}
+                        >
+                            <Store size={20} color="#000" />
+                            <Text style={styles.buyButtonText}>Al</Text>
+                        </TouchableOpacity>
+                    </View>
+                ))}
+            </ScrollView>
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+    },
+    header: {
+        padding: 20,
+        borderBottomWidth: 1,
+        alignItems: 'center',
+    },
+    title: {
+        fontSize: 22,
+        fontWeight: 'bold',
+        marginBottom: 10,
+    },
+    pointsBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'rgba(255, 215, 0, 0.2)',
+        paddingHorizontal: 15,
+        paddingVertical: 8,
+        borderRadius: 20,
+    },
+    pointsText: {
+        fontSize: 20,
+        fontWeight: 'bold',
+    },
+    listContainer: {
+        padding: 15,
+    },
+    itemCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 15,
+        marginBottom: 15,
+        borderRadius: 16,
+        borderWidth: 1,
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.1,
+        shadowRadius: 2,
+    },
+    iconContainer: {
+        padding: 15,
+        borderRadius: 12,
+        marginRight: 15,
+        width: 80,
+        height: 80,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    imageIcon: {
+        width: 60,
+        height: 60,
+    },
+    itemInfo: {
+        flex: 1,
+    },
+    itemName: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        marginBottom: 5,
+    },
+    itemPrice: {
+        fontSize: 16,
+        fontWeight: '600',
+    },
+    buyButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 15,
+        paddingVertical: 10,
+        borderRadius: 12,
+        gap: 5,
+    },
+    buyButtonText: {
+        fontWeight: 'bold',
+        color: '#000',
+        fontSize: 16,
+    }
+});

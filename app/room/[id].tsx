@@ -1,0 +1,599 @@
+import React, { useState, useRef, useCallback, useMemo } from 'react';
+import { StyleSheet, View, TouchableOpacity, FlatList, Alert, ImageBackground, Image, TextInput, KeyboardAvoidingView, Platform, LayoutAnimation, UIManager, ScrollView, Modal, Dimensions } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Users, Play, ChevronUp, ChevronDown, MessageSquare, Sprout, Award, Send, Lock, Plus, ShoppingBag, Package, Droplets, X, CheckCircle2 } from 'lucide-react-native';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useSocialStore, RoomUser, SharedPlant } from '@/store/useSocialStore';
+import { useEconomyStore } from '@/store/useEconomyStore';
+import { AppText } from '@/components/AppText';
+import { SocialFeed } from '@/components/SocialFeed';
+
+// Enable LayoutAnimation on Android
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+    UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+// --- Plant image maps (same as personal garden) ---
+const PLANT_IMAGES: Record<string, Record<number, any>> = {
+    tulip: {
+        1: require('../../assets/images/Lale_1.png'), 2: require('../../assets/images/Lale_2.png'),
+        3: require('../../assets/images/Lale_3.png'), 4: require('../../assets/images/Lale_4.png'),
+        5: require('../../assets/images/Lale_5.png'), 6: require('../../assets/images/Lale_5.png'),
+    },
+    rose: {
+        1: require('../../assets/images/gül_1.png'), 2: require('../../assets/images/gül_2.png'),
+        3: require('../../assets/images/gül_3.png'), 4: require('../../assets/images/gül_4.png'),
+        5: require('../../assets/images/gül_5.png'), 6: require('../../assets/images/gül_5.png'),
+    },
+    daffodil: {
+        1: require('../../assets/images/Nergis_1.png'), 2: require('../../assets/images/Nergis_2.png'),
+        3: require('../../assets/images/Nergis_3.png'), 4: require('../../assets/images/Nergis_4.png'),
+        5: require('../../assets/images/Nergis_5.png'), 6: require('../../assets/images/Nergis_5.png'),
+    },
+    hyacinth: {
+        1: require('../../assets/images/Sümbül_1.png'), 2: require('../../assets/images/Sümbül_2.png'),
+        3: require('../../assets/images/Sümbül_3.png'), 4: require('../../assets/images/Sümbül_4.png'),
+        5: require('../../assets/images/Sümbül_5.png'), 6: require('../../assets/images/Sümbül_5.png'),
+    },
+    cactus: {
+        1: require('../../assets/images/Kaktüs_1.png'), 2: require('../../assets/images/Kaktüs_2.png'),
+        3: require('../../assets/images/Kaktüs_3.png'), 4: require('../../assets/images/Kaktüs_4.png'),
+        5: require('../../assets/images/Kaktüs_5.png'), 6: require('../../assets/images/Kaktüs_5.png'),
+    },
+    daisy: {
+        1: require('../../assets/images/Papatya_1.png'), 2: require('../../assets/images/Papatya_2.png'),
+        3: require('../../assets/images/Papatya_3.png'), 4: require('../../assets/images/Papatya_4.png'),
+        5: require('../../assets/images/Papatya_5.png'), 6: require('../../assets/images/Papatya_5.png'),
+    },
+    mushroom: {
+        1: require('../../assets/images/Mantar_1.png'), 2: require('../../assets/images/Mantar_2.png'),
+        3: require('../../assets/images/Mantar_3.png'), 4: require('../../assets/images/Mantar_4.png'),
+        5: require('../../assets/images/Mantar_5.png'), 6: require('../../assets/images/Mantar_5.png'),
+    },
+};
+
+const PLANT_NAMES: Record<string, string> = {
+    tulip: 'Lale', rose: 'Gül', daffodil: 'Nergis', hyacinth: 'Sümbül',
+    cactus: 'Kaktüs', daisy: 'Papatya', mushroom: 'Mantar',
+};
+
+// Slot positions for shared garden (scattered naturally)
+const SLOT_POSITIONS = [
+    { left: 30, bottom: 60 }, { left: '50%', bottom: 100 }, { right: 30, bottom: 50 },
+    { left: 50, bottom: 180 }, { right: 60, bottom: 200 }, { left: '30%', bottom: 260 },
+];
+
+// --- Memoized Member Row Component ---
+interface MemberRowProps {
+    item: RoomUser;
+    isExpanded: boolean;
+    onToggle: (id: string) => void;
+    onWorkTogether: (name: string) => void;
+    theme: typeof Colors.light;
+}
+
+const MemberRow = React.memo(({ item, isExpanded, onToggle, onWorkTogether, theme }: MemberRowProps) => {
+    const hasGoals = item.tasks && item.tasks.length > 0;
+
+    return (
+        <View style={[styles.userCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <TouchableOpacity style={styles.userCardInner} onPress={() => onToggle(item.id)} activeOpacity={0.7}>
+                <View style={styles.userInfo}>
+                    <View style={[styles.avatar, { backgroundColor: theme.primary }]}>
+                        <AppText style={styles.avatarText}>{item.name.charAt(0)}</AppText>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                        <AppText style={[styles.userName, { color: theme.text }]}>
+                            {item.name} {item.id === 'me' && '(Sen)'}
+                        </AppText>
+                        <AppText style={[styles.workMinutes, { color: theme.icon }]}>
+                            Bugün: {item.workMinutes} dk
+                        </AppText>
+                    </View>
+                </View>
+                <View style={styles.userActions}>
+                    {item.id !== 'me' && (
+                        <TouchableOpacity style={[styles.actionButton, { backgroundColor: theme.primary }]} onPress={() => onWorkTogether(item.name)}>
+                            <Play size={20} color="#000" />
+                        </TouchableOpacity>
+                    )}
+                    {isExpanded ? <ChevronUp size={20} color={theme.icon} /> : <ChevronDown size={20} color={theme.icon} />}
+                </View>
+            </TouchableOpacity>
+            {isExpanded && (
+                <View style={[styles.goalsPanel, { backgroundColor: theme.background, borderTopColor: theme.border }]}>
+                    {hasGoals ? (
+                        <>
+                            <AppText style={[styles.goalsPanelTitle, { color: theme.tint }]}>Günün Hedefleri</AppText>
+                            {item.tasks.map((task, idx) => (
+                                <View key={task.id} style={styles.goalItem}>
+                                    {task.completed ? <CheckCircle2 size={18} color={theme.accent} /> : <View style={[styles.emptyCircle, { borderColor: theme.border }]} />}
+                                    <AppText style={[styles.goalText, { color: task.completed ? theme.icon : theme.text }, task.completed && { textDecorationLine: 'line-through' }]}>
+                                        {idx + 1}. {task.title}
+                                    </AppText>
+                                </View>
+                            ))}
+                        </>
+                    ) : (
+                        <View style={styles.privacyNotice}>
+                            <Lock size={18} color={theme.icon} />
+                            <AppText style={[styles.privacyText, { color: theme.icon }]}>Bu kullanıcı hedeflerinin gösterilmesini istemiyor.</AppText>
+                        </View>
+                    )}
+                </View>
+            )}
+        </View>
+    );
+});
+
+const EMPTY_MESSAGES: any[] = [];
+
+export default function RoomDetailScreen() {
+    const { id } = useLocalSearchParams<{ id: string }>();
+    const router = useRouter();
+    const colorScheme = useColorScheme();
+    const theme = Colors[colorScheme ?? 'light'];
+
+    const room = useSocialStore((state) => state.rooms.find(r => r.id === id));
+    const groupMessages = useSocialStore((state) => state.groupMessages[id as string] || EMPTY_MESSAGES);
+    const sendMessageToRoom = useSocialStore((state) => state.sendMessageToRoom);
+    const plantInSharedGarden = useSocialStore((state) => state.plantInSharedGarden);
+    const waterSharedPlant = useSocialStore((state) => state.waterSharedPlant);
+
+    const ownedSeeds = useEconomyStore((state) => state.ownedSeeds);
+    const userWater = useEconomyStore((state) => state.water);
+
+    const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+    const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const [activeTab, setActiveTab] = useState<'main' | 'garden' | 'chat' | 'feed'>('main');
+    const [chatText, setChatText] = useState('');
+    const [selectedPlant, setSelectedPlant] = useState<SharedPlant | null>(null);
+    const [showInventoryModal, setShowInventoryModal] = useState(false);
+    const flatListRef = useRef<FlatList>(null);
+
+    // Build leaderboard from waterContributions + planted seeds
+    const leaderboard = useMemo(() => {
+        if (!room) return [];
+        const totals: Record<string, { name: string; water: number; seeds: number; seedTypes: string[] }> = {};
+        room.sharedPlants.forEach(plant => {
+            // Track planter
+            if (!totals[plant.plantedBy]) totals[plant.plantedBy] = { name: plant.plantedByName, water: 0, seeds: 0, seedTypes: [] };
+            totals[plant.plantedBy].seeds += 1;
+            const typeName = PLANT_NAMES[plant.type] || plant.type;
+            if (!totals[plant.plantedBy].seedTypes.includes(typeName)) totals[plant.plantedBy].seedTypes.push(typeName);
+            // Track waterers
+            plant.waterContributions.forEach(c => {
+                if (!totals[c.userId]) totals[c.userId] = { name: c.userName, water: 0, seeds: 0, seedTypes: [] };
+                totals[c.userId].water += c.amount;
+            });
+        });
+        return Object.entries(totals)
+            .map(([userId, data]) => ({ userId, ...data }))
+            .sort((a, b) => b.water - a.water)
+            .slice(0, 5);
+    }, [room?.sharedPlants]);
+
+    const handleToggleExpand = useCallback((userId: string) => {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setExpandedUserId(prev => prev === userId ? null : userId);
+    }, []);
+
+    const handleWorkTogether = useCallback((userName: string) => {
+        Alert.alert("Birlikte Çalışma İsteği", `${userName} ile beraber çalışmak istiyor musunuz?`, [
+            { text: "İptal", style: "cancel" },
+            { text: "Evet", onPress: () => { Alert.alert("İstek Kabul Edildi!", "Senkronize Pomodoro başlatılıyor..."); router.navigate('/pomodoro'); } }
+        ]);
+    }, [router]);
+
+    const handleSendMessage = useCallback(() => {
+        if (chatText.trim() && id) {
+            sendMessageToRoom(id as string, chatText.trim());
+            setChatText('');
+            setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+        }
+    }, [chatText, id, sendMessageToRoom]);
+
+    const handlePlantSlotPress = useCallback(() => {
+        if (ownedSeeds.length > 0) {
+            setShowInventoryModal(true);
+        } else {
+            Alert.alert("Tohum Yok", "Envanterinde ekilecek tohum yok. Market'e yönlendiriliyorsun.", [
+                { text: "İptal", style: "cancel" },
+                { text: "Market'e Git", onPress: () => router.push('/(tabs)/market') }
+            ]);
+        }
+    }, [ownedSeeds, router]);
+
+    const handlePlantSeed = useCallback((seedId: string) => {
+        if (!id) return;
+        const success = plantInSharedGarden(id as string, seedId);
+        if (success) {
+            setShowInventoryModal(false);
+            Alert.alert("🌱 Dikildi!", "Tohumun ortak bahçeye ekildi.");
+        }
+    }, [id, plantInSharedGarden]);
+
+    const handleWaterPlant = useCallback((plantId: string) => {
+        if (!id) return;
+        if (userWater < 5) {
+            Alert.alert("Yetersiz Su", "Sulama için en az 5 su gerekiyor.");
+            return;
+        }
+        const success = waterSharedPlant(id as string, plantId, 5);
+        if (success) {
+            // Check if it just reached stage 6 for reward notification
+            const updatedRoom = useSocialStore.getState().rooms.find(r => r.id === id);
+            const plant = updatedRoom?.sharedPlants.find(p => p.id === plantId);
+            if (plant && plant.growthStage >= 6) {
+                Alert.alert("🎉 Tam Büyüme!", "Bu bitki tamamen büyüdü! Odanın tüm üyelerine 20 Flora ödül verildi.", [{ text: "Harika!" }]);
+            }
+            setSelectedPlant(null);
+        }
+    }, [id, userWater, waterSharedPlant]);
+
+    if (!room) {
+        return (
+            <View style={[styles.container, { backgroundColor: theme.background, justifyContent: 'center' }]}>
+                <AppText style={{ color: theme.text, textAlign: 'center' }}>Oda bulunamadı.</AppText>
+            </View>
+        );
+    }
+
+    const renderMemberItem = ({ item }: { item: RoomUser }) => (
+        <MemberRow item={item} isExpanded={expandedUserId === item.id} onToggle={handleToggleExpand} onWorkTogether={handleWorkTogether} theme={theme} />
+    );
+
+    // Number of empty slots available (max 6 total slots minus existing plants)
+    const emptySlots = Math.max(0, SLOT_POSITIONS.length - room.sharedPlants.length);
+
+    return (
+        <KeyboardAvoidingView style={[styles.container, { backgroundColor: theme.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
+            {activeTab !== 'garden' && (
+                <View style={[styles.header, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <AppText style={styles.emojiText}>{room.theme}</AppText>
+                        <View style={{ marginLeft: 15 }}>
+                            <AppText style={[styles.title, { color: theme.text }]}>{room.name}</AppText>
+                            {room.description && <AppText style={[styles.description, { color: theme.icon }]}>{room.description}</AppText>}
+                        </View>
+                    </View>
+                    <View style={styles.activeUsersBadge}>
+                        <Users size={16} color={theme.primary} style={{ marginRight: 5 }} />
+                        <AppText style={[styles.activeUsersText, { color: theme.text }]}>{room.users.length} Kişi</AppText>
+                    </View>
+                </View>
+            )}
+
+            {/* ===================== MEMBERS TAB ===================== */}
+            {activeTab === 'main' && (
+                <FlatList data={room.users} keyExtractor={item => item.id} contentContainerStyle={styles.listContainer} renderItem={renderMemberItem} extraData={expandedUserId} />
+            )}
+
+            {/* ===================== GARDEN TAB ===================== */}
+            {activeTab === 'garden' && (
+                <View style={styles.container}>
+                    <ImageBackground source={require('@/assets/images/bahce_zemin.png')} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
+
+                    {/* Clean Header — text directly on sky */}
+                    <View style={styles.cleanHeader}>
+                        <AppText style={styles.cleanHeaderTitle}>{room.name} Bahçesi</AppText>
+                        <AppText style={styles.cleanHeaderStats}>
+                            {room.users.length} Üye  |  {room.totalWater} L Su  |  {room.sharedPlants.length} Tohum
+                        </AppText>
+                    </View>
+
+                    {/* Market & Envanter Buttons */}
+                    <View style={styles.gardenTopButtons}>
+                        <TouchableOpacity style={styles.gardenActionBtn} onPress={() => router.push('/(tabs)/market')} activeOpacity={0.8}>
+                            <View style={styles.gardenActionBtnInner}>
+                                <ShoppingBag size={18} color="#4a6741" />
+                                <AppText style={styles.gardenActionBtnText}>Market</AppText>
+                            </View>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.gardenActionBtn} onPress={handlePlantSlotPress} activeOpacity={0.8}>
+                            <View style={styles.gardenActionBtnInner}>
+                                <Package size={18} color="#4a6741" />
+                                <AppText style={styles.gardenActionBtnText}>Envanter</AppText>
+                            </View>
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* Leaderboard — top-left, compact, under Market */}
+                    <View style={styles.leaderboardOverlay}>
+                        <AppText style={styles.leaderboardTitle}>🏆 Oda Liderlik Tablosu</AppText>
+                        {leaderboard.length === 0 ? (
+                            <AppText style={{ fontSize: 11, color: '#888', textAlign: 'center' }}>Henüz katkı yok</AppText>
+                        ) : (
+                            leaderboard.map((entry, idx) => (
+                                <View key={entry.userId} style={styles.leaderboardRow}>
+                                    <View style={styles.leaderboardRank}>
+                                        <AppText style={styles.leaderboardRankText}>{idx + 1}</AppText>
+                                    </View>
+                                    <AppText style={styles.leaderboardName} numberOfLines={1}>{entry.name}</AppText>
+                                    <View style={{ alignItems: 'flex-end' }}>
+                                        <AppText style={styles.leaderboardScoreText}>{entry.water}L 💧</AppText>
+                                        <AppText style={styles.leaderboardSeedText}>
+                                            {entry.seeds > 0 ? `${entry.seeds} Tohum (${entry.seedTypes.join(', ')})` : '0 Tohum'}
+                                        </AppText>
+                                    </View>
+                                </View>
+                            ))
+                        )}
+                    </View>
+
+                    {/* Garden Elements: Dynamic Plants + Empty Slots */}
+                    <View style={styles.gardenElements}>
+                        {room.sharedPlants.map((plant, idx) => {
+                            const pos = SLOT_POSITIONS[idx % SLOT_POSITIONS.length];
+                            const plantImages = PLANT_IMAGES[plant.type];
+                            const stage = Math.min(plant.growthStage, 6);
+                            const imageSource = plantImages ? plantImages[stage] || plantImages[1] : null;
+                            return (
+                                <TouchableOpacity key={plant.id} style={[styles.plantNode, pos as any]} onPress={() => setSelectedPlant(plant)} activeOpacity={0.8}>
+                                    {imageSource && <Image source={imageSource} style={styles.sharedPlantImage} resizeMode="contain" />}
+                                    <AppText style={styles.plantLabel}>{PLANT_NAMES[plant.type] || plant.type}</AppText>
+                                </TouchableOpacity>
+                            );
+                        })}
+
+                        {Array.from({ length: Math.min(emptySlots, 3) }).map((_, idx) => {
+                            const posIdx = room.sharedPlants.length + idx;
+                            const pos = SLOT_POSITIONS[posIdx % SLOT_POSITIONS.length];
+                            return (
+                                <TouchableOpacity key={`slot-${idx}`} style={[styles.plantNode, pos as any]} onPress={handlePlantSlotPress} activeOpacity={0.7}>
+                                    <View style={styles.emptySlot}>
+                                        <Plus size={24} color="rgba(74, 103, 65, 0.5)" />
+                                    </View>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                </View>
+            )}
+
+            {/* ===================== CHAT TAB ===================== */}
+            {activeTab === 'chat' && (
+                <View style={styles.chatContainer}>
+                    <FlatList
+                        ref={flatListRef} data={groupMessages} keyExtractor={item => item.id}
+                        contentContainerStyle={styles.chatList}
+                        renderItem={({ item }) => {
+                            const isMe = item.senderId === 'me';
+                            return (
+                                <View style={[styles.messageBubble, isMe ? [styles.myMessage, { backgroundColor: theme.accent }] : [styles.otherMessage, { backgroundColor: theme.card }]]}>
+                                    {!isMe && <AppText style={[styles.messageSender, { color: theme.primary }]}>{room.users.find(u => u.id === item.senderId)?.name || 'Kullanıcı'}</AppText>}
+                                    <AppText style={[styles.messageText, { color: isMe ? '#FFF' : theme.text }]}>{item.text}</AppText>
+                                </View>
+                            );
+                        }}
+                    />
+                    <View style={[styles.chatInputContainer, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
+                        <TextInput style={[styles.chatInput, { color: theme.text, backgroundColor: theme.background }]} placeholder="Mesaj yaz..." placeholderTextColor={theme.icon} value={chatText} onChangeText={setChatText} onSubmitEditing={handleSendMessage} />
+                        <TouchableOpacity style={[styles.sendButton, { backgroundColor: theme.primary }]} onPress={handleSendMessage}>
+                            <Send size={20} color="#000" />
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            )}
+
+            {activeTab === 'feed' && <SocialFeed />}
+
+            {/* ===================== PLANT DETAIL MODAL ===================== */}
+            <Modal visible={selectedPlant !== null} transparent animationType="slide" onRequestClose={() => setSelectedPlant(null)}>
+                {selectedPlant && (
+                    <View style={styles.modalOverlay}>
+                        <View style={[styles.modalSheet, { backgroundColor: theme.card }]}>
+                            <TouchableOpacity style={styles.modalClose} onPress={() => setSelectedPlant(null)}>
+                                <X size={22} color={theme.text} />
+                            </TouchableOpacity>
+
+                            {/* Plant image */}
+                            {PLANT_IMAGES[selectedPlant.type] && (
+                                <Image
+                                    source={PLANT_IMAGES[selectedPlant.type][Math.min(selectedPlant.growthStage, 6)] || PLANT_IMAGES[selectedPlant.type][1]}
+                                    style={{ width: 100, height: 120, alignSelf: 'center', marginBottom: 15 }}
+                                    resizeMode="contain"
+                                />
+                            )}
+
+                            <AppText style={[styles.modalTitle, { color: theme.text }]}>{PLANT_NAMES[selectedPlant.type] || selectedPlant.type}</AppText>
+                            <AppText style={[styles.modalSubtitle, { color: theme.icon }]}>Seviye {selectedPlant.growthStage}/6 · {selectedPlant.waterAmount} 💧</AppText>
+
+                            {/* Progress bar */}
+                            <View style={[styles.progressBarBg, { backgroundColor: theme.border }]}>
+                                <View style={[styles.progressBarFill, { width: `${Math.min((selectedPlant.waterAmount / 230) * 100, 100)}%`, backgroundColor: theme.accent }]} />
+                            </View>
+
+                            {/* Planter info */}
+                            <View style={[styles.infoRow, { borderColor: theme.border }]}>
+                                <AppText style={[styles.infoLabel, { color: theme.icon }]}>Eken</AppText>
+                                <AppText style={[styles.infoValue, { color: theme.text }]}>{selectedPlant.plantedByName}</AppText>
+                            </View>
+
+                            {/* Contributors */}
+                            <AppText style={[styles.contribTitle, { color: theme.text }]}>Katkıda Bulunanlar</AppText>
+                            {selectedPlant.waterContributions.length === 0 ? (
+                                <AppText style={{ color: theme.icon, fontSize: 13, fontStyle: 'italic' }}>Henüz kimse sulamadı.</AppText>
+                            ) : (
+                                selectedPlant.waterContributions.map((c, idx) => (
+                                    <View key={idx} style={styles.contribRow}>
+                                        <AppText style={[styles.contribName, { color: theme.text }]}>{c.userName}</AppText>
+                                        <AppText style={[styles.contribAmount, { color: theme.accent }]}>{c.amount} 💧</AppText>
+                                    </View>
+                                ))
+                            )}
+
+                            {/* Water button */}
+                            {selectedPlant.growthStage < 6 && (
+                                <TouchableOpacity style={[styles.waterButton, { backgroundColor: theme.accent }]} onPress={() => handleWaterPlant(selectedPlant.id)}>
+                                    <Droplets size={20} color="#FFF" />
+                                    <AppText style={styles.waterButtonText}>Sula (5 💧)</AppText>
+                                </TouchableOpacity>
+                            )}
+                            {selectedPlant.growthStage >= 6 && (
+                                <View style={[styles.fullyGrownBadge, { backgroundColor: `${theme.primary}20` }]}>
+                                    <AppText style={[styles.fullyGrownText, { color: theme.primary }]}>🌸 Tam Büyümüş!</AppText>
+                                </View>
+                            )}
+                        </View>
+                    </View>
+                )}
+            </Modal>
+
+            {/* ===================== INVENTORY MODAL ===================== */}
+            <Modal visible={showInventoryModal} transparent animationType="slide" onRequestClose={() => setShowInventoryModal(false)}>
+                <View style={styles.modalOverlay}>
+                    <View style={[styles.modalSheet, { backgroundColor: theme.card }]}>
+                        <TouchableOpacity style={styles.modalClose} onPress={() => setShowInventoryModal(false)}>
+                            <X size={22} color={theme.text} />
+                        </TouchableOpacity>
+                        <AppText style={[styles.modalTitle, { color: theme.text }]}>Envanter — Tohum Seç</AppText>
+                        <AppText style={[styles.modalSubtitle, { color: theme.icon, marginBottom: 15 }]}>Ortak bahçeye ekmek istediğin tohumu seç</AppText>
+
+                        {ownedSeeds.length === 0 ? (
+                            <View style={{ alignItems: 'center', paddingVertical: 20 }}>
+                                <AppText style={{ color: theme.icon }}>Envanteriniz boş.</AppText>
+                                <TouchableOpacity style={[styles.waterButton, { backgroundColor: theme.primary, marginTop: 15 }]} onPress={() => { setShowInventoryModal(false); router.push('/(tabs)/market'); }}>
+                                    <ShoppingBag size={18} color="#FFF" />
+                                    <AppText style={styles.waterButtonText}>Market'e Git</AppText>
+                                </TouchableOpacity>
+                            </View>
+                        ) : (
+                            <ScrollView style={{ maxHeight: 300 }}>
+                                {ownedSeeds.map(seed => (
+                                    <TouchableOpacity key={seed.id} style={[styles.seedRow, { borderColor: theme.border }]} onPress={() => handlePlantSeed(seed.id)}>
+                                        {PLANT_IMAGES[seed.type] && (
+                                            <Image source={PLANT_IMAGES[seed.type][1]} style={{ width: 40, height: 50 }} resizeMode="contain" />
+                                        )}
+                                        <AppText style={[styles.seedName, { color: theme.text }]}>{PLANT_NAMES[seed.type] || seed.type}</AppText>
+                                        <View style={[styles.plantBtn, { backgroundColor: theme.accent }]}>
+                                            <AppText style={{ color: '#FFF', fontWeight: 'bold', fontSize: 13 }}>Dik</AppText>
+                                        </View>
+                                    </TouchableOpacity>
+                                ))}
+                            </ScrollView>
+                        )}
+                    </View>
+                </View>
+            </Modal>
+
+            {/* Bottom Menu Trigger */}
+            <TouchableOpacity style={[styles.menuToggle, { backgroundColor: theme.primary, elevation: isMenuOpen ? 0 : 5 }]} onPress={() => setIsMenuOpen(!isMenuOpen)}>
+                {isMenuOpen ? <ChevronDown color="#000" size={24} /> : <ChevronUp color="#000" size={24} />}
+                <AppText style={{ color: '#000', fontWeight: 'bold', marginLeft: 8 }}>Oda Menüsü</AppText>
+            </TouchableOpacity>
+
+            {isMenuOpen && (
+                <View style={[styles.bottomSheet, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                    <TouchableOpacity style={styles.menuItem} onPress={() => { setActiveTab('main'); setIsMenuOpen(false); }}>
+                        <Users size={20} color={theme.text} />
+                        <AppText style={[styles.menuItemText, { color: theme.text }]}>Üyeler ({room.users.length})</AppText>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.menuItem} onPress={() => { setActiveTab('garden'); setIsMenuOpen(false); }}>
+                        <Sprout size={20} color={theme.primary} />
+                        <AppText style={[styles.menuItemText, { color: theme.text }]}>Ortak Bahçe & Sıralama</AppText>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.menuItem} onPress={() => { setActiveTab('chat'); setIsMenuOpen(false); }}>
+                        <MessageSquare size={20} color={theme.tint} />
+                        <AppText style={[styles.menuItemText, { color: theme.text }]}>Grup Mesajı</AppText>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.menuItem} onPress={() => { setActiveTab('feed'); setIsMenuOpen(false); }}>
+                        <AppText style={{ fontSize: 20 }}>📸</AppText>
+                        <AppText style={[styles.menuItemText, { color: theme.text }]}>Paylaşım Alanı</AppText>
+                    </TouchableOpacity>
+                </View>
+            )}
+        </KeyboardAvoidingView>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: { flex: 1 },
+    header: { padding: 20, borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    emojiText: { fontSize: 36 },
+    title: { fontSize: 20, fontWeight: 'bold', marginBottom: 4 },
+    description: { fontSize: 13, maxWidth: 200 },
+    activeUsersBadge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: 'rgba(229, 196, 135, 0.2)' },
+    activeUsersText: { fontWeight: 'bold' },
+    listContainer: { padding: 15, paddingBottom: 100 },
+    userCard: { marginBottom: 12, borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
+    userCardInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 15 },
+    userInfo: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+    avatar: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginRight: 15 },
+    avatarText: { fontSize: 18, fontWeight: 'bold', color: '#000' },
+    userName: { fontSize: 16, fontWeight: 'bold' },
+    workMinutes: { fontSize: 13, marginTop: 2 },
+    userActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    actionButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+    goalsPanel: { paddingHorizontal: 15, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth },
+    goalsPanelTitle: { fontSize: 14, fontWeight: '600', marginBottom: 10, textTransform: 'uppercase', letterSpacing: 0.5 },
+    goalItem: { flexDirection: 'row', alignItems: 'center', marginBottom: 10, gap: 10 },
+    emptyCircle: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5 },
+    goalText: { fontSize: 15, flex: 1 },
+    privacyNotice: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
+    privacyText: { fontSize: 14, fontStyle: 'italic', flex: 1 },
+    // Garden — clean header
+    cleanHeader: { position: 'absolute', top: 0, left: 0, right: 0, paddingTop: 55, paddingBottom: 10, paddingHorizontal: 20, zIndex: 10, alignItems: 'center' },
+    cleanHeaderTitle: { fontSize: 22, fontWeight: 'bold', color: '#2d3a28', textAlign: 'center', textShadowColor: 'rgba(255,255,255,0.7)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
+    cleanHeaderStats: { fontSize: 13, fontWeight: '600', color: '#4a6741', textAlign: 'center', marginTop: 3, textShadowColor: 'rgba(255,255,255,0.5)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
+    gardenTopButtons: { position: 'absolute', top: 100, left: 20, right: 20, flexDirection: 'row', justifyContent: 'space-between', zIndex: 10 },
+    gardenActionBtn: { borderRadius: 20, overflow: 'hidden' },
+    gardenActionBtnInner: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.55)' },
+    gardenActionBtnText: { color: '#4a6741', fontWeight: '600', fontSize: 14 },
+    gardenElements: { flex: 1, position: 'relative', marginTop: 150 },
+    plantNode: { position: 'absolute' },
+    sharedPlantImage: { width: 70, height: 85 },
+    plantLabel: { fontSize: 11, fontWeight: '600', color: '#4a6741', textAlign: 'center', marginTop: 2 },
+    emptySlot: { width: 56, height: 56, borderRadius: 28, backgroundColor: 'rgba(255,255,255,0.25)', borderWidth: 1.5, borderColor: 'rgba(74, 103, 65, 0.25)', borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center',
+        shadowColor: '#81C784', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 3 },
+    // Leaderboard — top-left, compact pastel card
+    leaderboardOverlay: { position: 'absolute', top: 140, left: 15, width: 195, backgroundColor: 'rgba(241, 248, 233, 0.88)', borderRadius: 16, padding: 10, elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4 },
+    leaderboardTitle: { fontSize: 12, fontWeight: 'bold', marginBottom: 8, textAlign: 'center', color: '#333' },
+    leaderboardRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 5, gap: 6 },
+    leaderboardRank: { width: 18, height: 18, borderRadius: 9, backgroundColor: 'rgba(0,0,0,0.08)', justifyContent: 'center', alignItems: 'center' },
+    leaderboardRankText: { fontSize: 10, fontWeight: 'bold', color: '#333' },
+    leaderboardName: { flex: 1, fontSize: 11, fontWeight: '600', color: '#333' },
+    leaderboardScoreText: { fontSize: 10, fontWeight: 'bold', color: '#3B82F6' },
+    leaderboardSeedText: { fontSize: 9, color: '#666', marginTop: 1 },
+    // Chat
+    chatContainer: { flex: 1, paddingBottom: 80 },
+    chatList: { padding: 15 },
+    messageBubble: { padding: 12, borderRadius: 16, marginBottom: 10, maxWidth: '80%' },
+    myMessage: { alignSelf: 'flex-end', borderBottomRightRadius: 4 },
+    otherMessage: { alignSelf: 'flex-start', borderBottomLeftRadius: 4, borderWidth: 1, borderColor: 'rgba(0,0,0,0.05)' },
+    messageSender: { fontSize: 12, fontWeight: 'bold', marginBottom: 4 },
+    messageText: { fontSize: 15, lineHeight: 22 },
+    chatInputContainer: { flexDirection: 'row', alignItems: 'center', padding: 10, borderTopWidth: 1, paddingBottom: 20 },
+    chatInput: { flex: 1, minHeight: 45, borderRadius: 24, paddingHorizontal: 15, fontSize: 15 },
+    sendButton: { width: 45, height: 45, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginLeft: 10 },
+    // Menu
+    menuToggle: { position: 'absolute', bottom: 30, right: 30, flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 30, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84 },
+    bottomSheet: { position: 'absolute', bottom: 85, right: 30, padding: 15, borderRadius: 20, borderWidth: 1, shadowColor: '#000', shadowOffset: { width: 0, height: -2 }, shadowOpacity: 0.1, shadowRadius: 5, elevation: 5, zIndex: 50 },
+    menuItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(0,0,0,0.1)' },
+    menuItemText: { marginLeft: 15, fontSize: 16, fontWeight: '500' },
+    // Modals
+    modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+    modalSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, minHeight: 350 },
+    modalClose: { position: 'absolute', top: 18, right: 18, zIndex: 10, padding: 4 },
+    modalTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 4 },
+    modalSubtitle: { fontSize: 14, marginBottom: 8 },
+    progressBarBg: { height: 8, borderRadius: 4, marginVertical: 12 },
+    progressBarFill: { height: 8, borderRadius: 4 },
+    infoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+    infoLabel: { fontSize: 14 },
+    infoValue: { fontSize: 14, fontWeight: '600' },
+    contribTitle: { fontSize: 15, fontWeight: '600', marginTop: 15, marginBottom: 8 },
+    contribRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 },
+    contribName: { fontSize: 14 },
+    contribAmount: { fontSize: 14, fontWeight: 'bold' },
+    waterButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderRadius: 16, marginTop: 20 },
+    waterButtonText: { color: '#FFF', fontWeight: 'bold', fontSize: 16 },
+    fullyGrownBadge: { paddingVertical: 14, borderRadius: 16, marginTop: 20, alignItems: 'center' },
+    fullyGrownText: { fontSize: 16, fontWeight: 'bold' },
+    seedRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },
+    seedName: { flex: 1, fontSize: 16, fontWeight: '500' },
+    plantBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12 },
+});

@@ -1,0 +1,229 @@
+import {
+  collection,
+  doc,
+  runTransaction,
+  increment,
+  serverTimestamp,
+  updateDoc,
+  deleteDoc
+} from 'firebase/firestore';
+import { db } from '../firebaseConfig';
+
+export const PLANT_LEVELS: Record<string, number[]> = {
+    // Common: [Level 1 req, Level 2 req, Level 3 req, Level 4 req, Level 5 req (to max)]
+    tulip: [1, 2, 4, 5, 6],
+    daffodil: [1, 2, 4, 5, 6],
+    daisy: [1, 2, 4, 5, 6],
+    
+    // Rare
+    mushroom: [4, 10, 18, 22, 30],
+    rose: [4, 10, 18, 22, 30],
+    
+    // Legendary
+    hyacinth: [12, 25, 40, 50, 65],
+    cactus: [12, 25, 40, 50, 65],
+};
+
+export const economyService = {
+  /**
+   * Marketten ürün (tohum veya su) satın alma işlemi.
+   */
+  buyItem: async (uid: string, itemType: string, price: number, categoryType: 'seed' | 'water'): Promise<boolean> => {
+    try {
+      const userRef = doc(db, 'users', uid);
+      const inventoryRef = doc(db, 'users', uid, 'inventory', itemType);
+
+      await runTransaction(db, async (transaction) => {
+        const userDoc = await transaction.get(userRef);
+
+        if (!userDoc.exists()) {
+          throw new Error('User document does not exist!');
+        }
+
+        const currentFlora = userDoc.data().totalFlora || 0;
+
+        if (currentFlora < price) {
+          throw new Error('Insufficient Flora!');
+        }
+
+        // 1. Bakiyeyi düş
+        transaction.update(userRef, { totalFlora: increment(-Math.abs(price)) });
+
+        // 2. Envantere ürünü ekle veya varsa miktarını 1 artır, ayrıca tipini kaydet
+        transaction.set(inventoryRef, { quantity: increment(1), type: categoryType }, { merge: true });
+      });
+
+      console.log(`[economyService] User ${uid} bought ${itemType} for ${price} Flora.`);
+      return true;
+    } catch (e: any) {
+      console.error('[economyService] buyItem error:', e);
+      return false; // UI'a yetersiz bakiye vb uyarı için false dönüyoruz
+    }
+  },
+
+  /**
+   * Envanterdeki bir ürünü satma işlemi. (Alış fiyatının yarısına)
+   */
+  sellItem: async (uid: string, itemType: string, originalPrice: number): Promise<boolean> => {
+    try {
+      const userRef = doc(db, 'users', uid);
+      const inventoryRef = doc(db, 'users', uid, 'inventory', itemType);
+
+      const sellPrice = Math.floor(originalPrice / 2);
+
+      await runTransaction(db, async (transaction) => {
+        const inventoryDoc = await transaction.get(inventoryRef);
+
+        if (!inventoryDoc.exists()) {
+            throw new Error('Item not found in inventory!');
+        }
+
+        const currentQuantity = inventoryDoc.data().quantity || 0;
+
+        if (currentQuantity <= 0) {
+           throw new Error('Not enough items to sell!');
+        }
+
+        // 1. Envanterden düş
+        transaction.update(inventoryRef, { quantity: increment(-1) });
+
+        // 2. Bakiyeye satılan tutarı (alışın yarısı) ekle
+        transaction.update(userRef, { totalFlora: increment(sellPrice) });
+      });
+
+      console.log(`[economyService] User ${uid} sold ${itemType} for ${sellPrice} Flora.`);
+      return true;
+    } catch (e: any) {
+      console.error('[economyService] sellItem error:', e);
+      return false;
+    }
+  },
+
+  /**
+   * Envanterden tohum ekme işlemi.
+   */
+  plantSeed: async (uid: string, itemType: string): Promise<boolean> => {
+    try {
+      const inventoryRef = doc(db, 'users', uid, 'inventory', itemType);
+      const gardenCollectionRef = collection(db, 'users', uid, 'garden');
+      const newFlowerRef = doc(gardenCollectionRef); // Rastgele ID ile bahçe dokümanı
+
+      await runTransaction(db, async (transaction) => {
+        const inventoryDoc = await transaction.get(inventoryRef);
+
+        if (!inventoryDoc.exists()) {
+           throw new Error('Item not found in inventory!');
+        }
+
+        const currentQuantity = inventoryDoc.data().quantity || 0;
+
+        if (currentQuantity <= 0) {
+           throw new Error('Not enough seeds to plant!');
+        }
+
+        // 1. Envanterden tohumu düş
+        transaction.update(inventoryRef, { quantity: increment(-1) });
+
+        // 2. Bahçeye ek (yeni flower dokümanı)
+        const progression = PLANT_LEVELS[itemType] || [2, 4, 6, 8, 10]; // fallback
+        transaction.set(newFlowerRef, {
+            type: itemType,
+            currentLevel: 1,
+            currentExp: 0,
+            requiredExp: progression[0],
+            maxLevel: 5,
+            plantedAt: serverTimestamp(),
+            isPlanted: true
+        });
+      });
+
+      console.log(`[economyService] User ${uid} planted ${itemType} seed.`);
+      return true;
+    } catch (e: any) {
+      console.error('[economyService] plantSeed error:', e);
+      return false;
+    }
+  },
+
+  /**
+   * Bahçedeki bir çiçeği sulama / seviye atlatma işlemi.
+   */
+  waterFlower: async (uid: string, flowerId: string): Promise<boolean> => {
+      try {
+        const flowerRef = doc(db, 'users', uid, 'garden', flowerId);
+        const waterRef = doc(db, 'users', uid, 'inventory', 'water');
+
+        await runTransaction(db, async (transaction) => {
+            const waterDoc = await transaction.get(waterRef);
+            const flowerDoc = await transaction.get(flowerRef);
+
+            if (!waterDoc.exists() || (waterDoc.data().quantity || 0) <= 0) {
+                throw new Error('Not enough water in inventory!');
+            }
+            if (!flowerDoc.exists()) {
+                throw new Error('Flower not found!');
+            }
+
+            const flowerData = flowerDoc.data();
+            const currentLevel = flowerData.currentLevel || 1;
+            let currentExp = flowerData.currentExp || 0;
+            let requiredExp = flowerData.requiredExp || 2;
+            const maxLevel = 5; // Max level sabiti
+
+            // 5. Seviyenin barı tamamen dolmuşsa etkileşimi kilitle
+            if (currentLevel === maxLevel && currentExp >= requiredExp) {
+                throw new Error('Flower is already at max level!');
+            }
+
+            // 1. Suyu envanterden düş
+            transaction.update(waterRef, { quantity: increment(-1) });
+
+            // 2. Tecrübe Puanını (Suyu) Artır
+            currentExp += 1;
+
+            // 3. Seviye Kontrolü (Gereken suya ulaştı mı?)
+            if (currentExp >= requiredExp) {
+                 if (currentLevel < maxLevel) {
+                     const newLevel = currentLevel + 1;
+                     const progression = PLANT_LEVELS[flowerData.type] || [2, 4, 6, 8, 10];
+                     
+                     // Seviye atla
+                     transaction.update(flowerRef, { 
+                         currentLevel: newLevel,
+                         currentExp: 0, // Sıfırla
+                         requiredExp: progression[newLevel - 1] || (newLevel * 2) 
+                     });
+                     console.log(`[economyService] User ${uid} leveled up flower ${flowerId} to level ${newLevel}.`);
+                 } else {
+                     // 5. seviye doldu, seviye artırma, barı tam dolu bırak
+                     transaction.update(flowerRef, { currentExp: requiredExp });
+                     console.log(`[economyService] User ${uid} maxed out flower ${flowerId}.`);
+                 }
+            } else {
+                 // Sadece EXP artır
+                 transaction.update(flowerRef, { currentExp: currentExp });
+            }
+        });
+
+        return true;
+      } catch (e) {
+        console.error('[economyService] waterFlower error:', e);
+        return false;
+      }
+  },
+
+  /**
+   * Bahçedeki bir çiçeği tohum ve ilerleme iadesi olmadan tamamen siler.
+   */
+  uprootFlower: async (uid: string, flowerId: string): Promise<boolean> => {
+      try {
+          const flowerRef = doc(db, 'users', uid, 'garden', flowerId);
+          await deleteDoc(flowerRef);
+          console.log(`[economyService] User ${uid} uprooted flower ${flowerId}.`);
+          return true;
+      } catch (e) {
+          console.error('[economyService] uprootFlower error:', e);
+          return false;
+      }
+  }
+};

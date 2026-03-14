@@ -1,0 +1,314 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { StyleSheet, View, TouchableOpacity, Alert, TextInput, Animated, Easing } from 'react-native';
+import { Play, Pause, RotateCcw, Plus, Minus } from 'lucide-react-native';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useEconomyStore } from '@/store/useEconomyStore';
+import { AppText } from '@/components/AppText';
+import Svg, { Circle } from 'react-native-svg';
+import { auth, db } from '@/firebaseConfig';
+import { doc, updateDoc, increment, collection, addDoc, serverTimestamp } from 'firebase/firestore';
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+const darkenColor = (color: string, percent: number) => {
+    let R = parseInt(color.substring(1, 3), 16);
+    let G = parseInt(color.substring(3, 5), 16);
+    let B = parseInt(color.substring(5, 7), 16);
+
+    R = parseInt((R * (100 - percent) / 100).toString(), 10);
+    G = parseInt((G * (100 - percent) / 100).toString(), 10);
+    B = parseInt((B * (100 - percent) / 100).toString(), 10);
+
+    R = (R < 255) ? R : 255;
+    G = (G < 255) ? G : 255;
+    B = (B < 255) ? B : 255;
+
+    let RR = ((R.toString(16).length == 1) ? "0" + R.toString(16) : R.toString(16));
+    let GG = ((G.toString(16).length == 1) ? "0" + G.toString(16) : G.toString(16));
+    let BB = ((B.toString(16).length == 1) ? "0" + B.toString(16) : B.toString(16));
+
+    return "#" + RR + GG + BB;
+};
+
+export default function PomodoroScreen() {
+    const colorScheme = useColorScheme();
+    const theme = Colors[colorScheme ?? 'light'];
+
+    const [selectedMinutesString, setSelectedMinutesString] = useState('25');
+    const selectedMinutes = parseInt(selectedMinutesString, 10) || 1;
+    const [timeLeft, setTimeLeft] = useState(selectedMinutes * 60);
+    const [isActive, setIsActive] = useState(false);
+
+    // Animation refs
+    // Animation refs
+    const animatedProgress = useRef(new Animated.Value(1)).current;
+
+    const currentFloraReward = Math.max(1, Math.round((selectedMinutes / 25) * 10));
+
+    useEffect(() => {
+        let interval: ReturnType<typeof setInterval>;
+
+        if (isActive && timeLeft > 0) {
+            interval = setInterval(() => {
+                setTimeLeft((prev) => prev - 1);
+            }, 1000);
+
+            Animated.timing(animatedProgress, {
+                toValue: (timeLeft - 1) / (selectedMinutes * 60),
+                duration: 1000,
+                easing: Easing.linear,
+                useNativeDriver: true,
+            }).start();
+
+        } else if (isActive && timeLeft === 0) {
+            setIsActive(false);
+
+            const savePomodoroToFirebase = async () => {
+                const user = auth.currentUser;
+                if (user) {
+                    try {
+                        const userRef = doc(db, 'users', user.uid);
+                        await updateDoc(userRef, {
+                            totalFlora: increment(currentFloraReward),
+                            totalFocusTime: increment(selectedMinutes)
+                        });
+
+                        const pomodorosRef = collection(db, 'users', user.uid, 'pomodoros');
+                        await addDoc(pomodorosRef, {
+                            duration: selectedMinutes,
+                            earnedFlora: currentFloraReward,
+                            completedAt: serverTimestamp()
+                        });
+                    } catch (error) {
+                        console.error("Firebase'e seans kaydedilirken hata oluştu:", error);
+                    }
+                }
+            };
+
+            savePomodoroToFirebase();
+
+            Alert.alert(
+                "Tebrikler! 🎉",
+                `Çalışma tamamlandı! ${currentFloraReward} Flora kazandın. Şimdi tohum alabilir veya bitkilerini sulayabilirsin!`
+            );
+            setTimeLeft(selectedMinutes * 60);
+            animatedProgress.setValue(1);
+        }
+
+        return () => clearInterval(interval);
+    }, [isActive, timeLeft, currentFloraReward, selectedMinutes, animatedProgress]);
+
+    const toggleTimer = () => setIsActive(!isActive);
+
+    const resetTimer = () => {
+        setIsActive(false);
+        setTimeLeft(selectedMinutes * 60);
+        animatedProgress.setValue(1);
+    };
+
+    const handleMinutesChange = (text: string) => {
+        if (isActive) return;
+        const cleaned = text.replace(/[^0-9]/g, '');
+        let val = parseInt(cleaned, 10);
+        if (isNaN(val)) val = 0;
+        if (val > 180) val = 180;
+        setSelectedMinutesString(val.toString());
+        setTimeLeft((val || 1) * 60);
+        animatedProgress.setValue(1);
+    };
+
+    const adjustTime = (amount: number) => {
+        if (isActive) return;
+        let newMinutes = selectedMinutes + amount;
+        if (newMinutes < 1) newMinutes = 1;
+        if (newMinutes > 180) newMinutes = 180;
+        setSelectedMinutesString(newMinutes.toString());
+        setTimeLeft(newMinutes * 60);
+        animatedProgress.setValue(1);
+    };
+
+    const minutes = Math.floor(timeLeft / 60);
+    const seconds = timeLeft % 60;
+
+    const formatTime = (time: number) => (time < 10 ? `0${time}` : time);
+
+    const size = 250;
+    const strokeWidth = 15;
+    const radius = (size - strokeWidth) / 2;
+    const circumference = radius * 2 * Math.PI;
+
+    const strokeDashoffset = animatedProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [circumference, 0],
+    });
+
+    const activeColor = darkenColor(theme.accent || '#4FA7FF', 30);
+
+    return (
+        <View style={[styles.container, { backgroundColor: theme.background }]}>
+            <AppText style={[styles.title, { color: theme.text }]}>Birlikte Odaklanalım</AppText>
+
+            <View style={styles.timerWrapper}>
+                <Svg width={size} height={size}>
+                    {/* Background Circle */}
+                    <Circle
+                        stroke={theme.card}
+                        cx={size / 2}
+                        cy={size / 2}
+                        r={radius}
+                        strokeWidth={strokeWidth}
+                        fill="none"
+                    />
+                    {/* Progress Circle */}
+                    <AnimatedCircle
+                        stroke={activeColor}
+                        cx={size / 2}
+                        cy={size / 2}
+                        r={radius}
+                        strokeWidth={strokeWidth}
+                        fill="none"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={strokeDashoffset}
+                        strokeLinecap="round"
+                        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+                    />
+                </Svg>
+
+                <View style={styles.timerTextContainer}>
+                    <AppText style={[styles.timerText, { color: theme.text }]}>
+                        {formatTime(minutes)}:{formatTime(seconds)}
+                    </AppText>
+                </View>
+            </View>
+
+            {!isActive && (
+                <View style={styles.timeAdjustRow}>
+                    <TouchableOpacity onPress={() => adjustTime(-5)} style={[styles.adjustBtn, { backgroundColor: theme.card }]}>
+                        <Minus color={theme.text} size={24} />
+                    </TouchableOpacity>
+                    <View style={styles.inputContainer}>
+                        <TextInput
+                            style={[styles.adjustTimeInput, { color: theme.text }]}
+                            keyboardType="numeric"
+                            value={selectedMinutesString}
+                            onChangeText={handleMinutesChange}
+                            maxLength={3}
+                            textAlign="center"
+                        />
+                        <AppText style={[styles.minutesLabel, { color: theme.icon }]}>dk</AppText>
+                    </View>
+                    <TouchableOpacity onPress={() => adjustTime(5)} style={[styles.adjustBtn, { backgroundColor: theme.card }]}>
+                        <Plus color={theme.text} size={24} />
+                    </TouchableOpacity>
+                </View>
+            )}
+
+            <View style={styles.controlsRow}>
+                <TouchableOpacity
+                    style={[styles.controlButton, { backgroundColor: isActive ? theme.border : theme.primary }]}
+                    onPress={toggleTimer}
+                >
+                    {isActive ? <Pause size={32} color="#000" /> : <Play size={32} color="#000" />}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                    style={[styles.controlButton, { backgroundColor: theme.border }]}
+                    onPress={resetTimer}
+                >
+                    <RotateCcw size={32} color={theme.text} />
+                </TouchableOpacity>
+            </View>
+
+            <AppText style={[styles.infoText, { color: theme.icon }]}>
+                25 dakikalık odaklanma sana 10 Flora kazandırır
+            </AppText>
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 20,
+    },
+    title: {
+        fontSize: 24,
+        fontWeight: 'bold',
+        marginBottom: 40,
+    },
+    timerWrapper: {
+        width: 250,
+        height: 250,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 50,
+    },
+    timerTextContainer: {
+        position: 'absolute',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    timerText: {
+        fontSize: 56,
+        fontWeight: 'bold',
+    },
+    controlsRow: {
+        flexDirection: 'row',
+        justifyContent: 'center',
+        gap: 20,
+        marginBottom: 40,
+    },
+    controlButton: {
+        width: 80,
+        height: 80,
+        borderRadius: 40,
+        alignItems: 'center',
+        justifyContent: 'center',
+        elevation: 3,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.15,
+        shadowRadius: 3,
+    },
+    timeAdjustRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 15,
+        marginBottom: 30,
+    },
+    adjustBtn: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        alignItems: 'center',
+        justifyContent: 'center',
+        elevation: 2,
+    },
+    inputContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minWidth: 80,
+    },
+    adjustTimeInput: {
+        fontSize: 28,
+        fontWeight: 'bold',
+        padding: 0,
+        margin: 0,
+    },
+    minutesLabel: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        marginLeft: 4,
+        marginTop: 6,
+    },
+    infoText: {
+        textAlign: 'center',
+        fontSize: 16,
+        paddingHorizontal: 20,
+    }
+});

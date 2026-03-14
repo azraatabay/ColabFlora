@@ -1,0 +1,229 @@
+import React, { useState } from 'react';
+import { StyleSheet, View, Text, TouchableOpacity, FlatList, TextInput, Modal, Switch, Alert, TouchableWithoutFeedback, Keyboard } from 'react-native';
+import { Users, Plus, ChevronRight, Lock, Globe } from 'lucide-react-native';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useRouter } from 'expo-router';
+import { useSocialStore } from '@/store/useSocialStore';
+
+export default function GroupsScreen() {
+    const colorScheme = useColorScheme();
+    const theme = Colors[colorScheme ?? 'light'];
+    const router = useRouter();
+
+    const { rooms, createRoom, joinRoom } = useSocialStore();
+
+    // Create Room State
+    const [modalVisible, setModalVisible] = useState(false);
+    const [newRoomName, setNewRoomName] = useState('');
+    const [newRoomDescription, setNewRoomDescription] = useState('');
+    const [isPrivate, setIsPrivate] = useState(false);
+    const [pin, setPin] = useState('');
+
+    // Join Room State
+    const [joinModalVisible, setJoinModalVisible] = useState(false);
+    const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
+    const [joinPin, setJoinPin] = useState('');
+
+    const handleCreateRoom = () => {
+        if (newRoomName.trim()) {
+            createRoom({
+                name: newRoomName.trim(),
+                isPrivate,
+                pin: isPrivate ? pin : undefined,
+                theme: '🎓',
+                description: newRoomDescription.trim() || undefined
+            });
+            setModalVisible(false);
+            // Reset forms
+            setNewRoomName(''); setNewRoomDescription(''); setIsPrivate(false); setPin('');
+        }
+    };
+
+    const handlePressRoom = (room: any) => {
+        if (room.isPrivate) {
+            setSelectedRoomId(room.id);
+            setJoinPin('');
+            setJoinModalVisible(true);
+        } else {
+            router.push(`/room/${room.id}` as any);
+        }
+    };
+
+    const handleJoinPrivateRoom = () => {
+        if (selectedRoomId) {
+            const success = joinRoom(selectedRoomId, joinPin);
+            if (success) {
+                setJoinModalVisible(false);
+                router.push(`/room/${selectedRoomId}` as any);
+            } else {
+                Alert.alert("Hatalı PIN", "Gizli oda için girdiğiniz şifre yanlış.");
+            }
+        }
+    };
+
+    return (
+        <View style={[styles.container, { backgroundColor: theme.background }]}>
+            <View style={[styles.header, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+                <Text style={[styles.title, { color: theme.text }]}>Ortak Çalışma Odaları</Text>
+                <TouchableOpacity
+                    style={[styles.createButton, { backgroundColor: theme.accent }]}
+                    onPress={() => setModalVisible(true)}
+                >
+                    <Plus size={20} color="#fff" />
+                    <Text style={styles.createButtonText}>Oda Kur</Text>
+                </TouchableOpacity>
+            </View>
+
+            <FlatList
+                data={rooms}
+                keyExtractor={item => item.id}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.listContainer}
+                renderItem={({ item }) => (
+                    <TouchableOpacity
+                        style={[styles.roomCard, { backgroundColor: theme.card, borderColor: theme.border }]}
+                        onPress={() => handlePressRoom(item)}
+                    >
+                        <View style={[styles.roomThemeIcon, { backgroundColor: theme.background }]}>
+                            <Text style={styles.emojiText}>{item.theme}</Text>
+                        </View>
+
+                        <View style={styles.roomInfo}>
+                            <Text style={[styles.roomName, { color: theme.text }]}>{item.name}</Text>
+                            <View style={styles.roomDetails}>
+                                {item.isPrivate ?
+                                    <Lock size={14} color={theme.icon} style={{ marginRight: 4 }} /> :
+                                    <Globe size={14} color={theme.icon} style={{ marginRight: 4 }} />
+                                }
+                                <Text style={[styles.roomDetailText, { color: theme.icon, marginRight: 15 }]}>
+                                    {item.isPrivate ? "Özel" : "Herkese Açık"}
+                                </Text>
+
+                                <Users size={14} color={theme.icon} style={{ marginRight: 4 }} />
+                                <Text style={[styles.roomDetailText, { color: theme.icon }]}>
+                                    {item.activeUsers} Kişi Çalışıyor
+                                </Text>
+                            </View>
+                            {item.description && <Text style={[styles.roomDesc, { color: theme.icon }]} numberOfLines={1}>{item.description}</Text>}
+                        </View>
+
+                        <ChevronRight size={24} color={theme.icon} />
+                    </TouchableOpacity>
+                )}
+            />
+
+            {/* Oda Kurma Modalı */}
+            <Modal animationType="fade" transparent={true} visible={modalVisible} onRequestClose={() => setModalVisible(false)}>
+                <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+                    <View style={styles.modalOverlay}>
+                        <View style={[styles.modalView, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                            <Text style={[styles.modalTitle, { color: theme.text }]}>Yeni Çalışma Odası</Text>
+
+                            <TextInput
+                                style={[styles.input, { borderColor: theme.border, color: theme.text, backgroundColor: theme.background }]}
+                                placeholder="Oda Adı (Örn: Matematik Çalıştay)"
+                                placeholderTextColor={theme.icon}
+                                value={newRoomName}
+                                onChangeText={setNewRoomName}
+                            />
+
+                            <TextInput
+                                style={[styles.input, { borderColor: theme.border, color: theme.text, backgroundColor: theme.background, marginBottom: 25 }]}
+                                placeholder="Açıklama (İsteğe bağlı)"
+                                placeholderTextColor={theme.icon}
+                                value={newRoomDescription}
+                                onChangeText={setNewRoomDescription}
+                            />
+
+                            <View style={styles.switchRow}>
+                                <Text style={[styles.switchLabel, { color: theme.text }]}>Gizli Kalsın (Davetiyeli/PIN)</Text>
+                                <Switch value={isPrivate} onValueChange={setIsPrivate} trackColor={{ false: theme.border, true: theme.accent }} />
+                            </View>
+
+                            {isPrivate && (
+                                <TextInput
+                                    style={[styles.input, { borderColor: theme.border, color: theme.text, backgroundColor: theme.background }]}
+                                    placeholder="4 Haneli PIN Belirle"
+                                    placeholderTextColor={theme.icon}
+                                    value={pin}
+                                    onChangeText={setPin}
+                                    keyboardType="numeric"
+                                    maxLength={4}
+                                    secureTextEntry
+                                />
+                            )}
+
+                            <View style={styles.modalButtons}>
+                                <TouchableOpacity style={[styles.modalButton, { backgroundColor: theme.border }]} onPress={() => setModalVisible(false)}>
+                                    <Text style={[styles.modalButtonText, { color: theme.text }]}>İptal</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={[styles.modalButton, { backgroundColor: theme.primary }]} onPress={handleCreateRoom}>
+                                    <Text style={[styles.modalButtonText, { color: '#000' }]}>Oluştur</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    </View>
+                </TouchableWithoutFeedback>
+            </Modal>
+
+            {/* PIN Giriş Modalı */}
+            <Modal animationType="fade" transparent={true} visible={joinModalVisible} onRequestClose={() => setJoinModalVisible(false)}>
+                <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+                    <View style={styles.modalOverlay}>
+                        <View style={[styles.modalView, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                            <Text style={[styles.modalTitle, { color: theme.text }]}>Özel Odaya Giriş</Text>
+                            <Text style={{ color: theme.icon, marginBottom: 15, textAlign: 'center' }}>Lütfen oda sahibinden aldığınız 4 haneli PIN kodunu girin.</Text>
+
+                            <TextInput
+                                style={[styles.input, { borderColor: theme.border, color: theme.text, backgroundColor: theme.background, textAlign: 'center', fontSize: 24, letterSpacing: 5 }]}
+                                placeholder="****"
+                                placeholderTextColor={theme.icon}
+                                value={joinPin}
+                                onChangeText={setJoinPin}
+                                keyboardType="numeric"
+                                maxLength={4}
+                                secureTextEntry
+                            />
+
+                            <View style={styles.modalButtons}>
+                                <TouchableOpacity style={[styles.modalButton, { backgroundColor: theme.border }]} onPress={() => setJoinModalVisible(false)}>
+                                    <Text style={[styles.modalButtonText, { color: theme.text }]}>İptal</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={[styles.modalButton, { backgroundColor: theme.primary }]} onPress={handleJoinPrivateRoom}>
+                                    <Text style={[styles.modalButtonText, { color: '#000' }]}>Giriş</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    </View>
+                </TouchableWithoutFeedback>
+            </Modal>
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: { flex: 1 },
+    header: { padding: 20, borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    title: { fontSize: 20, fontWeight: 'bold' },
+    createButton: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, gap: 5 },
+    createButtonText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
+    listContainer: { padding: 15 },
+    roomCard: { flexDirection: 'row', alignItems: 'center', padding: 15, marginBottom: 12, borderRadius: 16, borderWidth: 1 },
+    roomThemeIcon: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', marginRight: 15 },
+    emojiText: { fontSize: 24 },
+    roomInfo: { flex: 1 },
+    roomName: { fontSize: 16, fontWeight: 'bold', marginBottom: 4 },
+    roomDetails: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
+    roomDetailText: { fontSize: 13 },
+    roomDesc: { fontSize: 12 },
+    modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
+    modalView: { width: '85%', borderRadius: 20, padding: 20, borderWidth: 1 },
+    modalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
+    input: { borderWidth: 1, borderRadius: 12, padding: 15, fontSize: 16, marginBottom: 15 },
+    switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15, paddingHorizontal: 5 },
+    switchLabel: { fontSize: 16, fontWeight: '500' },
+    modalButtons: { flexDirection: 'row', justifyContent: 'space-between', gap: 15, marginTop: 10 },
+    modalButton: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
+    modalButtonText: { fontWeight: 'bold', fontSize: 16 }
+});
