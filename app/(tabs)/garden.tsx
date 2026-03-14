@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { StyleSheet, View, TouchableOpacity, ScrollView, Modal, Alert, Dimensions, ImageBackground, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
@@ -135,10 +135,25 @@ export default function GardenScreen() {
     const theme = Colors.light;
     const router = useRouter();
 
-    const { water, plantedFlowers, ownedSeeds, plantFromInventory, sellSeedFromInventory, waterFlower, uprootFlower } = useEconomyStore();
+    const { flora, water, plantedFlowers, ownedSeeds, plantFromInventory, sellSeedFromInventory, waterFlower, uprootFlower } = useEconomyStore();
     const [modalVisible, setModalVisible] = useState(false);
+    const pendingWaterings = useRef<Record<string, { amount: number, timer: any }>>({});
 
-    const handleWater = async (flower: PlantedFlower) => {
+    useEffect(() => {
+        return () => {
+            // Unmount olduğunda bekleyen tüm işlemleri anında backend'e yolla
+            const entries = Object.entries(pendingWaterings.current);
+            entries.forEach(([flowerId, data]) => {
+                clearTimeout(data.timer);
+                const user = auth.currentUser;
+                if (user && data.amount > 0) {
+                    waterFlower(user.uid, flowerId, data.amount);
+                }
+            });
+        };
+    }, []);
+
+    const handleWater = (flower: PlantedFlower) => {
         const user = auth.currentUser;
         if (!user) {
             Alert.alert("Hata", "Lütfen önce giriş yapın.");
@@ -147,7 +162,6 @@ export default function GardenScreen() {
 
         const isMaxedOut = flower.growthStage >= MAX_LEVEL && flower.currentExp >= (flower.requiredExp || 1);
         if (isMaxedOut) {
-            Alert.alert("Harika görünüyor!", "Bu bitki zaten tamamen büyüdü.");
             return;
         }
 
@@ -156,14 +170,58 @@ export default function GardenScreen() {
             return;
         }
         
+        // Optimistic UI: State'i anında güncelleyerek tıklandığı an tepki ver
         const willMaxOut = flower.growthStage === MAX_LEVEL && (flower.currentExp + 1) >= (flower.requiredExp || 1);
-        const success = await waterFlower(user.uid, flower.id, 1);
+        
+        useEconomyStore.setState(state => {
+            const newWater = state.water - 1;
+            const newFlowers = state.plantedFlowers.map(f => {
+                if (f.id === flower.id) {
+                    let newExp = f.currentExp + 1;
+                    let newStage = f.growthStage;
+                    let newCurrentLevel = f.currentLevel;
+                    if (newExp >= (f.requiredExp || 1) && f.growthStage < MAX_LEVEL) {
+                        newExp = 0;
+                        newStage += 1;
+                        newCurrentLevel = (newCurrentLevel || f.growthStage) + 1;
+                    }
+                    return { ...f, currentExp: newExp, growthStage: newStage, currentLevel: newCurrentLevel };
+                }
+                return f;
+            });
+            return { water: newWater, plantedFlowers: newFlowers };
+        });
 
-        if (success && willMaxOut) {
+        if (willMaxOut) {
             Alert.alert("Çiçek Büyüdü! 🌸", "Tebrikler, çiçeğin maksimum seviyeye ulaştı!");
-            // TODO: Kullanıcıya rozet (badge) ekleyen fonksiyonu burada tetikleyebilirsiniz.
-            // Örn: await giveUserBadge(user.uid, flower.type);
         }
+
+        // Debounce (Biriktirerek gönderme)
+        const currentPending = pendingWaterings.current[flower.id] || { amount: 0, timer: null };
+        
+        if (currentPending.timer) {
+            clearTimeout(currentPending.timer);
+        }
+
+        const newAmount = currentPending.amount + 1;
+
+        const newTimer = setTimeout(async () => {
+            const amountToSend = pendingWaterings.current[flower.id]?.amount || 0;
+            delete pendingWaterings.current[flower.id];
+
+            if (amountToSend > 0) {
+                try {
+                    const success = await waterFlower(user.uid, flower.id, amountToSend);
+                    if (!success) {
+                        throw new Error("Sulama başarısız");
+                    }
+                } catch (error) {
+                    Alert.alert("Hata", "Sulama işlemi kaydedilemedi.");
+                }
+            }
+        }, 800);
+
+        pendingWaterings.current[flower.id] = { amount: newAmount, timer: newTimer };
     };
 
     const handleUproot = (flower: PlantedFlower) => {
@@ -274,10 +332,14 @@ export default function GardenScreen() {
                                         <TouchableOpacity
                                             style={[
                                                 styles.waterButton,
-                                                { backgroundColor: (flower.growthStage >= MAX_LEVEL && flower.currentExp >= (flower.requiredExp || 1)) ? '#ccc' : '#4FA7FF', flex: 1, paddingHorizontal: 8 }
+                                                { 
+                                                    backgroundColor: (flower.growthStage >= MAX_LEVEL && flower.currentExp >= (flower.requiredExp || 1)) ? '#ccc' : '#4FA7FF', 
+                                                    flex: 1, 
+                                                    paddingHorizontal: 8
+                                                }
                                             ]}
                                             onPress={() => handleWater(flower)}
-                                            disabled={flower.growthStage >= MAX_LEVEL && flower.currentExp >= (flower.requiredExp || 1)}
+                                            disabled={(flower.growthStage >= MAX_LEVEL && flower.currentExp >= (flower.requiredExp || 1))}
                                         >
                                             <Droplets size={16} color="#fff" style={{ flexShrink: 0 }} />
                                             <AppText style={[styles.waterButtonText, { flexShrink: 1 }]} numberOfLines={1} adjustsFontSizeToFit>

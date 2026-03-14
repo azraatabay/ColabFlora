@@ -146,9 +146,9 @@ export const economyService = {
   },
 
   /**
-   * Bahçedeki bir çiçeği sulama / seviye atlatma işlemi.
+   * Bahçedeki bir çiçeği sulama / seviye atlatma işlemi. (Belirtilen miktar kadar suyu tek seferde işler)
    */
-  waterFlower: async (uid: string, flowerId: string): Promise<boolean> => {
+  waterFlower: async (uid: string, flowerId: string, amount: number = 1): Promise<boolean> => {
       try {
         const flowerRef = doc(db, 'users', uid, 'garden', flowerId);
         const waterRef = doc(db, 'users', uid, 'inventory', 'water');
@@ -157,7 +157,7 @@ export const economyService = {
             const waterDoc = await transaction.get(waterRef);
             const flowerDoc = await transaction.get(flowerRef);
 
-            if (!waterDoc.exists() || (waterDoc.data().quantity || 0) <= 0) {
+            if (!waterDoc.exists() || (waterDoc.data().quantity || 0) < amount) {
                 throw new Error('Not enough water in inventory!');
             }
             if (!flowerDoc.exists()) {
@@ -165,7 +165,7 @@ export const economyService = {
             }
 
             const flowerData = flowerDoc.data();
-            const currentLevel = flowerData.currentLevel || 1;
+            let currentLevel = flowerData.currentLevel || 1;
             let currentExp = flowerData.currentExp || 0;
             let requiredExp = flowerData.requiredExp || 2;
             const maxLevel = 5; // Max level sabiti
@@ -176,33 +176,39 @@ export const economyService = {
             }
 
             // 1. Suyu envanterden düş
-            transaction.update(waterRef, { quantity: increment(-1) });
+            transaction.update(waterRef, { quantity: increment(-amount) });
 
-            // 2. Tecrübe Puanını (Suyu) Artır
-            currentExp += 1;
+            let remainingWater = amount;
+            const progression = PLANT_LEVELS[flowerData.type] || [2, 4, 6, 8, 10];
 
-            // 3. Seviye Kontrolü (Gereken suya ulaştı mı?)
-            if (currentExp >= requiredExp) {
-                 if (currentLevel < maxLevel) {
-                     const newLevel = currentLevel + 1;
-                     const progression = PLANT_LEVELS[flowerData.type] || [2, 4, 6, 8, 10];
-                     
-                     // Seviye atla
-                     transaction.update(flowerRef, { 
-                         currentLevel: newLevel,
-                         currentExp: 0, // Sıfırla
-                         requiredExp: progression[newLevel - 1] || (newLevel * 2) 
-                     });
-                     console.log(`[economyService] User ${uid} leveled up flower ${flowerId} to level ${newLevel}.`);
-                 } else {
-                     // 5. seviye doldu, seviye artırma, barı tam dolu bırak
-                     transaction.update(flowerRef, { currentExp: requiredExp });
-                     console.log(`[economyService] User ${uid} maxed out flower ${flowerId}.`);
-                 }
-            } else {
-                 // Sadece EXP artır
-                 transaction.update(flowerRef, { currentExp: currentExp });
+            while (remainingWater > 0) {
+                if (currentLevel >= maxLevel) {
+                    currentExp = requiredExp;
+                    break;
+                }
+                const spaceLeft = requiredExp - currentExp;
+                if (remainingWater >= spaceLeft) {
+                    remainingWater -= spaceLeft;
+                    currentLevel += 1;
+                    currentExp = 0;
+                    requiredExp = progression[currentLevel - 1] || (currentLevel * 2);
+                } else {
+                    currentExp += remainingWater;
+                    remainingWater = 0;
+                }
             }
+
+            if (currentLevel >= maxLevel) {
+                currentLevel = maxLevel;
+                currentExp = requiredExp;
+            }
+
+            transaction.update(flowerRef, { 
+                currentLevel: currentLevel,
+                currentExp: currentExp,
+                requiredExp: requiredExp 
+            });
+            console.log(`[economyService] User ${uid} watered flower ${flowerId} with ${amount} water. New level: ${currentLevel}, Exp: ${currentExp}/${requiredExp}`);
         });
 
         return true;

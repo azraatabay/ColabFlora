@@ -25,6 +25,7 @@ const SHOP_ITEMS = [
 export default function MarketScreen() {
     const colorScheme = useColorScheme();
     const theme = Colors[colorScheme ?? 'light'];
+    const [processingItems, setProcessingItems] = React.useState<Record<string, boolean>>({});
 
     const { flora, spendFlora, addWater, buySeedToInventory } = useEconomyStore();
 
@@ -35,14 +36,72 @@ export default function MarketScreen() {
             return;
         }
 
+        if (processingItems[item.id]) return;
+
         if (flora >= item.price) {
-            if (item.type === 'water') {
-                await buySeedToInventory(user.uid, item.id, item.price, item.type);
-            } else {
+            // Spam Koruması: Butonu pasif yap
+            setProcessingItems(prev => ({ ...prev, [item.id]: true }));
+
+            // Optimistic UI: State'i anında güncelleyerek bakiyeyi düşür ve animasyonu anında hissettir
+            useEconomyStore.setState(state => {
+                const newFlora = state.flora - item.price;
+                const newWater = item.type === 'water' ? state.water + 1 : state.water;
+                
+                let newOwnedSeeds = state.ownedSeeds;
+                if (item.type !== 'water') {
+                    const existingSeedIndex = state.ownedSeeds.findIndex(s => s.id === item.id);
+                    if (existingSeedIndex >= 0) {
+                        newOwnedSeeds = [...state.ownedSeeds];
+                        newOwnedSeeds[existingSeedIndex] = {
+                            ...newOwnedSeeds[existingSeedIndex],
+                            quantity: newOwnedSeeds[existingSeedIndex].quantity + 1
+                        };
+                    } else {
+                        newOwnedSeeds = [...state.ownedSeeds, { id: item.id, type: item.id, quantity: 1 }];
+                    }
+                }
+
+                return { flora: newFlora, water: newWater, ownedSeeds: newOwnedSeeds };
+            });
+
+            try {
                 const success = await buySeedToInventory(user.uid, item.id, item.price, item.type);
-                if (success) {
+                if (!success) {
+                    throw new Error("Satın alma başarısız");
+                }
+                
+                if (item.type !== 'water') {
                     Alert.alert("Satın Alım Başarılı! 🛍️", `${item.name} Tohum Çantana eklendi!`);
                 }
+            } catch (error) {
+                // Hata durumunda state'i geri al
+                useEconomyStore.setState(state => {
+                    const restoredFlora = state.flora + item.price;
+                    const restoredWater = item.type === 'water' ? state.water - 1 : state.water;
+                    
+                    let restoredOwnedSeeds = state.ownedSeeds;
+                    if (item.type !== 'water') {
+                        const existingSeedIndex = state.ownedSeeds.findIndex(s => s.id === item.id);
+                        if (existingSeedIndex >= 0) {
+                            restoredOwnedSeeds = [...state.ownedSeeds];
+                            if (restoredOwnedSeeds[existingSeedIndex].quantity > 1) {
+                                restoredOwnedSeeds[existingSeedIndex] = {
+                                    ...restoredOwnedSeeds[existingSeedIndex],
+                                    quantity: restoredOwnedSeeds[existingSeedIndex].quantity - 1
+                                };
+                            } else {
+                                restoredOwnedSeeds.splice(existingSeedIndex, 1);
+                            }
+                        }
+                    }
+                    return { flora: restoredFlora, water: restoredWater, ownedSeeds: restoredOwnedSeeds };
+                });
+                Alert.alert("Hata", "Satın alma işlemi tamamlanamadı.");
+            } finally {
+                // Kısa bir bekleme süresi ile butonu tekrar aktif et (debounce)
+                setTimeout(() => {
+                    setProcessingItems(prev => ({ ...prev, [item.id]: false }));
+                }, 600);
             }
         } else {
             Alert.alert("Yetersiz Flora", "Bu ürünü almak için daha fazla çalışmalısın.");
@@ -76,13 +135,16 @@ export default function MarketScreen() {
                         <TouchableOpacity
                             style={[
                                 styles.buyButton,
-                                { backgroundColor: flora >= item.price ? theme.primary : theme.border }
+                                { 
+                                    backgroundColor: flora >= item.price ? theme.primary : theme.border,
+                                    opacity: processingItems[item.id] ? 0.6 : 1
+                                }
                             ]}
                             onPress={() => handleBuy(item)}
-                            disabled={flora < item.price}
+                            disabled={flora < item.price || processingItems[item.id]}
                         >
                             <Store size={20} color="#000" />
-                            <Text style={styles.buyButtonText}>Al</Text>
+                            <Text style={styles.buyButtonText}>{processingItems[item.id] ? 'Alınıyor...' : 'Al'}</Text>
                         </TouchableOpacity>
                     </View>
                 ))}

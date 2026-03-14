@@ -178,8 +178,8 @@ export const useEconomyStore = create<EconomyState>((set, get) => ({
     },
 
     waterFlower: async (uid: string, flowerId: string, amount: number) => {
-        // Not: Gerçek sulama işlemi doğrudan Firebase Transaction'a 1 birim olarak yollanır
-        return await economyService.waterFlower(uid, flowerId);
+        // Not: Gerçek sulama işlemi doğrudan Firebase Transaction'a gönderilir
+        return await economyService.waterFlower(uid, flowerId, amount);
     },
 
     uprootFlower: async (uid: string, flowerId: string) => {
