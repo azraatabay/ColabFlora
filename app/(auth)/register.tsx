@@ -248,7 +248,16 @@ export default function RegisterScreen() {
 
     // ── Kayıt ol ──
     const handleRegister = async () => {
+        // Gelişmiş Regex ve Boşluk Kontrolü
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!email.trim() || !emailRegex.test(email.trim())) {
+            Alert.alert('Geçersiz E-posta', 'Lütfen geçerli bir e-posta adresi girdiğinizden emin olun (Örn: isim@mail.com)');
+            return;
+        }
+
         if (!validate()) return;
+        
+        console.log('Validasyon geçildi, Firebase\'e gidiliyor:', email);
 
         setLoading(true);
         try {
@@ -279,10 +288,20 @@ export default function RegisterScreen() {
 
             // Başarılı kayıt → AuthContext otomatik olarak yönlendirir
         } catch (error: any) {
-            console.error('HAM HATA: ', error);
-            const rawMessage = error?.message ? `${error.message}` : String(error);
-            const errorCode = error?.code ? `\n\nHata Kodu: ${error.code}` : '';
-            Alert.alert('Gerçek Hata', rawMessage + errorCode);
+            console.error('Kayıt Hatası: ', error);
+            let message = 'Kayıt sırasında bir hata oluştu.';
+            
+            if (error.code === 'auth/invalid-email') {
+                message = 'Geçersiz e-posta adresi.';
+            } else if (error.code === 'auth/email-already-in-use') {
+                message = 'Bu e-posta adresi zaten kullanımda.';
+            } else if (error.code === 'auth/weak-password') {
+                message = 'Şifre çok zayıf.';
+            } else if (error.code === 'auth/operation-not-allowed') {
+                message = 'E-posta/şifre girişi aktif değil.';
+            }
+
+            Alert.alert('Kayıt Hatası', message);
         } finally {
             setLoading(false);
         }
@@ -317,6 +336,7 @@ export default function RegisterScreen() {
         options?: {
             placeholder?: string;
             keyboardType?: 'email-address' | 'default' | 'phone-pad';
+            textContentType?: 'emailAddress' | 'none';
         }
     ) => (
         <View style={styles.inputGroup}>
@@ -343,6 +363,7 @@ export default function RegisterScreen() {
                     keyboardType={options?.keyboardType || 'default'}
                     autoCapitalize={options?.keyboardType === 'email-address' ? 'none' : 'words'}
                     autoCorrect={false}
+                    textContentType={options?.textContentType || 'none'}
                 />
             </View>
             {errors[errorKey] ? (
@@ -473,6 +494,7 @@ export default function RegisterScreen() {
                     {renderInput('E-posta:', email, setEmail, 'email', {
                         placeholder: 'ornek@eposta.com',
                         keyboardType: 'email-address',
+                        textContentType: 'emailAddress',
                     })}
 
                     {/* ── Şifre alanı (özel) ── */}

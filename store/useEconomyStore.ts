@@ -27,6 +27,7 @@ interface EconomyState {
     ownedSeeds: OwnedSeed[];
     water: number;
     plantedFlowers: PlantedFlower[];
+    badges: any[];
 
     // Firebase Subscriptions
     subscribeToEconomy: (uid: string) => () => void; // Unsubscribe fonksiyonu döner
@@ -40,7 +41,7 @@ interface EconomyState {
 
     // Firebase destekli asıl methodlar
     plantSeed: (uid: string, type: string) => Promise<boolean>;
-    waterFlower: (uid: string, flowerId: string, amount: number) => Promise<boolean>;
+    waterFlower: (uid: string, flowerId: string, amount: number) => Promise<{ success: boolean; newBadge?: string }>;
     uprootFlower: (uid: string, flowerId: string) => Promise<boolean>;
     buySeedToInventory: (uid: string, type: string, price: number, categoryType: 'seed' | 'water') => Promise<boolean>;
     buySeedAndPlant: (uid: string, type: string, price: number, categoryType: 'seed' | 'water') => Promise<boolean>;
@@ -54,6 +55,7 @@ export const useEconomyStore = create<EconomyState>((set, get) => ({
     ownedSeeds: [],
     water: 10,
     plantedFlowers: [],
+    badges: [],
 
     subscribeToEconomy: (uid: string) => {
         console.log(`[useEconomyStore] Subscribing to economy data for uid: ${uid}`);
@@ -125,6 +127,18 @@ export const useEconomyStore = create<EconomyState>((set, get) => ({
         }, (error) => {
              console.error("[useEconomyStore] Error in garden listener:", error);
         });
+        
+        // 4. Rozetler Dinleyicisi
+        const badgesRef = collection(db, 'users', uid, 'badges');
+        const unsubBadges = onSnapshot(badgesRef, (snapshot) => {
+            const newBadges: any[] = [];
+            snapshot.forEach((docSnap) => {
+                newBadges.push({ id: docSnap.id, ...docSnap.data() });
+            });
+            set({ badges: newBadges });
+        }, (error) => {
+            console.error("[useEconomyStore] Error in badges listener:", error);
+        });
 
         // Component unmount olduğunda tüm listener'ları temizle
         return () => {
@@ -132,6 +146,7 @@ export const useEconomyStore = create<EconomyState>((set, get) => ({
             unsubUser();
             unsubInventory();
             unsubGarden();
+            unsubBadges();
         };
     },
 

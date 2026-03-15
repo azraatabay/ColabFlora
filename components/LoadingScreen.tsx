@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet, ImageBackground, Animated } from 'react-native';
 
 const TEXTS = [
-    'Her 25 dakikalık odaklanma 10 flora kazandırır.',
+    'Her 25 dakikalık odaklanma 25 flora kazandırır.',
     'Arkadaşlarınızla odaklanmaya başlayın.',
     'Derine odaklan, köklerini sal.',
     'Bahçeniz verimliliğinizle büyüyor...'

@@ -147,13 +147,16 @@ export const economyService = {
 
   /**
    * Bahçedeki bir çiçeği sulama / seviye atlatma işlemi. (Belirtilen miktar kadar suyu tek seferde işler)
+   * Eğer çiçek max levele ulaşırsa, rozet veritabanına eklenir.
    */
-  waterFlower: async (uid: string, flowerId: string, amount: number = 1): Promise<boolean> => {
+  waterFlower: async (uid: string, flowerId: string, amount: number = 1): Promise<{ success: boolean; newBadge?: string }> => {
+      let newlyEarnedBadge: string | undefined = undefined;
       try {
         const flowerRef = doc(db, 'users', uid, 'garden', flowerId);
         const waterRef = doc(db, 'users', uid, 'inventory', 'water');
 
         await runTransaction(db, async (transaction) => {
+            // ALL READS MUST HAPPEN FIRST
             const waterDoc = await transaction.get(waterRef);
             const flowerDoc = await transaction.get(flowerRef);
 
@@ -168,16 +171,19 @@ export const economyService = {
             let currentLevel = flowerData.currentLevel || 1;
             let currentExp = flowerData.currentExp || 0;
             let requiredExp = flowerData.requiredExp || 2;
-            const maxLevel = 5; // Max level sabiti
+            const maxLevel = 5;
+
+            // Check badge status BEFORE any writes
+            const badgeId = `${flowerData.type}_rozet`;
+            const badgeRef = doc(db, 'users', uid, 'badges', badgeId);
+            const badgeDoc = await transaction.get(badgeRef);
 
             // 5. Seviyenin barı tamamen dolmuşsa etkileşimi kilitle
             if (currentLevel === maxLevel && currentExp >= requiredExp) {
                 throw new Error('Flower is already at max level!');
             }
 
-            // 1. Suyu envanterden düş
-            transaction.update(waterRef, { quantity: increment(-amount) });
-
+            // Calculation logic
             let remainingWater = amount;
             const progression = PLANT_LEVELS[flowerData.type] || [2, 4, 6, 8, 10];
 
@@ -203,18 +209,32 @@ export const economyService = {
                 currentExp = requiredExp;
             }
 
+            // ALL WRITES START HERE
+            transaction.update(waterRef, { quantity: increment(-amount) });
+            
             transaction.update(flowerRef, { 
                 currentLevel: currentLevel,
                 currentExp: currentExp,
                 requiredExp: requiredExp 
             });
-            console.log(`[economyService] User ${uid} watered flower ${flowerId} with ${amount} water. New level: ${currentLevel}, Exp: ${currentExp}/${requiredExp}`);
+
+            if (currentLevel >= maxLevel && !badgeDoc.exists()) {
+                transaction.set(badgeRef, {
+                    badgeId: badgeId,
+                    flowerType: flowerData.type,
+                    earnedAt: serverTimestamp()
+                });
+                newlyEarnedBadge = badgeId;
+                console.log('Rozet başarıyla kazanıldı: ', flowerData.type);
+            }
+            
+            console.log(`[economyService] User ${uid} transaction complete. New level: ${currentLevel}`);
         });
 
-        return true;
+        return { success: true, newBadge: newlyEarnedBadge };
       } catch (e) {
         console.error('[economyService] waterFlower error:', e);
-        return false;
+        return { success: false };
       }
   },
 

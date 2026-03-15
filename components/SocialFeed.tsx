@@ -1,33 +1,54 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { StyleSheet, View, TouchableOpacity, FlatList, TextInput, KeyboardAvoidingView, Platform, Image, ActivityIndicator, Alert } from 'react-native';
 import { Heart, MessageCircle, Send, PlusCircle, Camera, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useSocialStore, FeedPost } from '@/store/useSocialStore';
 import { AppText } from '@/components/AppText';
+import { collection, onSnapshot, query, orderBy, addDoc, doc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { db, auth } from '@/firebaseConfig';
 
 // Memoized individual Post component for performance
-const PostItem = React.memo(({ post, theme }: { post: FeedPost, theme: any }) => {
-    const toggleLikePost = useSocialStore(state => state.toggleLikePost);
-    const addCommentToPost = useSocialStore(state => state.addCommentToPost);
+const PostItem = React.memo(({ post, theme, roomId }: { post: any, theme: any, roomId?: string }) => {
     const [commentText, setCommentText] = useState('');
     const [showComments, setShowComments] = useState(false);
 
-    const handleLike = useCallback(() => {
-        toggleLikePost(post.id);
-    }, [post.id, toggleLikePost]);
+    const uid = auth.currentUser?.uid || 'anonymous';
+    const isLiked = post.likes && post.likes.includes(uid);
+    const likesCount = post.likes ? post.likes.length : 0;
 
-    const handleComment = useCallback(() => {
-        if (commentText.trim()) {
-            addCommentToPost(post.id, commentText.trim());
+    const handleLike = useCallback(async () => {
+        if (!roomId || !post.id) return;
+        const postRef = doc(db, 'rooms', roomId, 'posts', post.id);
+        try {
+            if (isLiked) {
+                await updateDoc(postRef, { likes: arrayRemove(uid) });
+            } else {
+                await updateDoc(postRef, { likes: arrayUnion(uid) });
+            }
+        } catch(e) { console.error("Like error:", e); }
+    }, [post.id, roomId, isLiked, uid]);
+
+    const handleComment = useCallback(async () => {
+        if (!roomId || !post.id || !commentText.trim()) return;
+        const postRef = doc(db, 'rooms', roomId, 'posts', post.id);
+        try {
+            const uName = auth.currentUser?.displayName || 'Kullanıcı';
+            const newComment = {
+                id: Math.random().toString(),
+                userId: uid,
+                userName: uName,
+                text: commentText.trim(),
+                timestamp: Date.now()
+            };
+            await updateDoc(postRef, { comments: arrayUnion(newComment) });
             setCommentText('');
-        }
-    }, [post.id, commentText, addCommentToPost]);
+        } catch(e) { console.error("Comment error:", e); }
+    }, [post.id, commentText, roomId, uid]);
 
     const timeString = useMemo(() => {
         const diff = Math.floor((Date.now() - post.timestamp) / 60000);
-        if (diff < 60) return `${diff} dk önce`;
+        if (diff < 60) return `${Math.max(0, diff)} dk önce`;
         if (diff < 1440) return `${Math.floor(diff / 60)} saat önce`;
         return `${Math.floor(diff / 1440)} gün önce`;
     }, [post.timestamp]);
@@ -37,10 +58,10 @@ const PostItem = React.memo(({ post, theme }: { post: FeedPost, theme: any }) =>
             {/* Header */}
             <View style={styles.postHeader}>
                 <View style={[styles.avatar, { backgroundColor: theme.primary }]}>
-                    <AppText style={styles.avatarText}>{post.userName.charAt(0)}</AppText>
+                    <AppText style={styles.avatarText}>{post.userName?.charAt(0) || 'K'}</AppText>
                 </View>
                 <View style={styles.headerTextContainer}>
-                    <AppText style={[styles.userName, { color: theme.text }]}>{post.userName}</AppText>
+                    <AppText style={[styles.userName, { color: theme.text }]}>{post.userName || 'Kullanıcı'}</AppText>
                     <AppText style={[styles.timestamp, { color: theme.icon }]}>{timeString}</AppText>
                 </View>
             </View>
@@ -67,24 +88,24 @@ const PostItem = React.memo(({ post, theme }: { post: FeedPost, theme: any }) =>
             {/* Actions */}
             <View style={styles.postActions}>
                 <TouchableOpacity style={styles.actionButton} onPress={handleLike}>
-                    <Heart size={24} color={post.isLiked ? '#E25555' : theme.icon} fill={post.isLiked ? '#E25555' : 'transparent'} />
-                    <AppText style={[styles.actionText, { color: theme.text, fontWeight: post.isLiked ? 'bold' : 'normal' }]}>{post.likes}</AppText>
+                    <Heart size={24} color={isLiked ? '#E25555' : theme.icon} fill={isLiked ? '#E25555' : 'transparent'} />
+                    <AppText style={[styles.actionText, { color: theme.text, fontWeight: isLiked ? 'bold' : 'normal' }]}>{likesCount}</AppText>
                 </TouchableOpacity>
 
                 <TouchableOpacity style={styles.actionButton} onPress={() => setShowComments(!showComments)}>
                     <MessageCircle size={24} color={theme.icon} />
-                    <AppText style={[styles.actionText, { color: theme.text }]}>{post.comments.length}</AppText>
+                    <AppText style={[styles.actionText, { color: theme.text }]}>{post.comments ? post.comments.length : 0}</AppText>
                 </TouchableOpacity>
             </View>
 
             {/* Comments Section */}
             {showComments && (
                 <View style={[styles.commentsSection, { borderTopColor: theme.border }]}>
-                    {post.comments.map((c, idx) => (
-                        <View key={idx} style={styles.commentRow}>
+                    {post.comments && post.comments.map((c: any, idx: number) => (
+                        <View key={c.id || idx} style={styles.commentRow}>
                             <AppText style={[styles.commentText, { color: theme.text }]}>
-                                <AppText style={{ fontWeight: 'bold' }}>Kullanıcı: </AppText>
-                                {c}
+                                <AppText style={{ fontWeight: 'bold' }}>{c.userName || 'Kullanıcı'}: </AppText>
+                                {c.text || c}
                             </AppText>
                         </View>
                     ))}
@@ -107,12 +128,21 @@ const PostItem = React.memo(({ post, theme }: { post: FeedPost, theme: any }) =>
     );
 });
 
-export function SocialFeed() {
+export function SocialFeed({ roomId }: { roomId?: string }) {
     const colorScheme = useColorScheme();
     const theme = Colors[colorScheme ?? 'light'];
 
-    const feedPosts = useSocialStore(state => state.feedPosts);
-    const addFeedPost = useSocialStore(state => state.addFeedPost);
+    const [feedPosts, setFeedPosts] = useState<any[]>([]);
+    
+    useEffect(() => {
+        if (!roomId) return;
+        const q = query(collection(db, 'rooms', roomId, 'posts'), orderBy('timestamp', 'desc'));
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            const posts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            setFeedPosts(posts);
+        });
+        return () => unsubscribe();
+    }, [roomId]);
 
     const [newPostText, setNewPostText] = useState('');
     const [showTemplates, setShowTemplates] = useState(false);
@@ -146,15 +176,37 @@ export function SocialFeed() {
         setIsPickingImage(false);
     }, []);
 
-    const handleCreatePost = useCallback((template: 'none' | 'focus' | 'water' = 'none', overrideText?: string) => {
+    const handleCreatePost = useCallback(async (template: 'none' | 'focus' | 'water' = 'none', overrideText?: string) => {
+        if (!roomId) {
+            Alert.alert("Hata", "Oda bulunamadı.");
+            return;
+        }
         const textToPost = overrideText || newPostText;
         if (textToPost.trim() || selectedImageUri) {
-            addFeedPost(textToPost.trim() || '📸', template, selectedImageUri || undefined);
-            setNewPostText('');
-            setSelectedImageUri(null);
-            setShowTemplates(false);
+            try {
+                const uid = auth.currentUser?.uid || 'anonymous';
+                const uName = auth.currentUser?.displayName || 'Kullanıcı';
+                
+                await addDoc(collection(db, 'rooms', roomId, 'posts'), {
+                    userId: uid,
+                    userName: uName,
+                    content: textToPost.trim() || '📸',
+                    imageUri: selectedImageUri || null,
+                    likes: [],
+                    comments: [],
+                    timestamp: Date.now(),
+                    template
+                });
+                
+                setNewPostText('');
+                setSelectedImageUri(null);
+                setShowTemplates(false);
+            } catch (error) {
+                console.error("Error creating post:", error);
+                Alert.alert("Hata", "Paylaşım yapılamadı.");
+            }
         }
-    }, [newPostText, selectedImageUri, addFeedPost]);
+    }, [newPostText, selectedImageUri, roomId]);
 
     const handleClearImage = useCallback(() => {
         setSelectedImageUri(null);
@@ -234,7 +286,7 @@ export function SocialFeed() {
                 keyExtractor={item => item.id}
                 contentContainerStyle={styles.listContainer}
                 initialNumToRender={5}
-                renderItem={({ item }) => <PostItem post={item} theme={theme} />}
+                renderItem={({ item }) => <PostItem post={item} theme={theme} roomId={roomId} />}
             />
         </KeyboardAvoidingView>
     );

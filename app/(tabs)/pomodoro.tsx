@@ -5,6 +5,7 @@ import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useEconomyStore } from '@/store/useEconomyStore';
 import { AppText } from '@/components/AppText';
+import { useSocialStore } from '@/store/useSocialStore';
 import Svg, { Circle } from 'react-native-svg';
 import { auth, db } from '@/firebaseConfig';
 import { doc, updateDoc, increment, collection, addDoc, serverTimestamp } from 'firebase/firestore';
@@ -41,10 +42,25 @@ export default function PomodoroScreen() {
     const [isActive, setIsActive] = useState(false);
 
     // Animation refs
-    // Animation refs
     const animatedProgress = useRef(new Animated.Value(1)).current;
 
     const currentFloraReward = Math.max(1, Math.round((selectedMinutes / 25) * 10));
+
+    const activeRoomId = useSocialStore(state => state.activeRoomId);
+
+    useEffect(() => {
+        if (!activeRoomId) return;
+        const user = auth.currentUser;
+        if (!user) return;
+
+        try {
+            updateDoc(doc(db, 'rooms', activeRoomId, 'members', user.uid), {
+                isFocusing: isActive
+            }).catch(e => console.error("Error setting isFocusing:", e));
+        } catch (e) {
+            console.error("isFocusing hatasi:", e);
+        }
+    }, [isActive, activeRoomId]);
 
     useEffect(() => {
         let interval: ReturnType<typeof setInterval>;
@@ -221,7 +237,7 @@ export default function PomodoroScreen() {
             </View>
 
             <AppText style={[styles.infoText, { color: theme.icon }]}>
-                25 dakikalık odaklanma sana 10 Flora kazandırır
+                25 dakikalık odaklanma sana 25 Flora kazandırır
             </AppText>
         </View>
     );

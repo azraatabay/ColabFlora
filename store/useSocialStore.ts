@@ -19,8 +19,12 @@ export interface RoomUser {
     name: string;
     workMinutes: number;
     tasks: Task[];
+    isFocusing?: boolean;
+    privacyGoalsVisible?: boolean;
 }
 
+import { auth, db } from '../firebaseConfig';
+import { doc, updateDoc } from 'firebase/firestore';
 // --- Shared Garden types ---
 export interface WaterContribution {
     userId: string;
@@ -103,6 +107,8 @@ interface SocialState {
     addCommentToPost: (postId: string, comment: string) => void;
 
     sendMessageToRoom: (roomId: string, text: string) => void;
+    activeRoomId: string | null;
+    setActiveRoomId: (id: string | null) => void;
 }
 
 const getTodayString = () => new Date().toISOString().split('T')[0];
@@ -118,6 +124,8 @@ function calculateGrowthStage(waterAmount: number): number {
 }
 
 export const useSocialStore = create<SocialState>((set, get) => ({
+    activeRoomId: null,
+    setActiveRoomId: (id) => set({ activeRoomId: id }),
     privacyGoalsVisible: true,
     tasks: [
         { id: '1', title: 'Matematik testi çöz', completed: false, date: getTodayString() },
@@ -183,7 +191,17 @@ export const useSocialStore = create<SocialState>((set, get) => ({
         },
     ],
 
-    togglePrivacy: () => set((state) => ({ privacyGoalsVisible: !state.privacyGoalsVisible })),
+    togglePrivacy: () => {
+        set((state) => {
+            const newValue = !state.privacyGoalsVisible;
+            if (state.activeRoomId && auth.currentUser) {
+                // If the user is currently in a room, update their member doc in Firestore
+                const memberRef = doc(db, 'rooms', state.activeRoomId, 'members', auth.currentUser.uid);
+                updateDoc(memberRef, { privacyGoalsVisible: newValue }).catch(e => console.error("Error updating privacy visibility in Firestore", e));
+            }
+            return { privacyGoalsVisible: newValue };
+        });
+    },
 
     addTask: (date, title) =>
         set((state) => ({

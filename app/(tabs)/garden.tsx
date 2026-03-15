@@ -147,7 +147,11 @@ export default function GardenScreen() {
                 clearTimeout(data.timer);
                 const user = auth.currentUser;
                 if (user && data.amount > 0) {
-                    waterFlower(user.uid, flowerId, data.amount);
+                    waterFlower(user.uid, flowerId, data.amount).then(res => {
+                        if (res && res.newBadge) {
+                            Alert.alert("🎉 Yeni Rozet Açıldı!", `Tebrikler! Yeni bir rozet kazandınız. Profilinizden kontrol edebilirsiniz!`);
+                        }
+                    });
                 }
             });
         };
@@ -211,9 +215,12 @@ export default function GardenScreen() {
 
             if (amountToSend > 0) {
                 try {
-                    const success = await waterFlower(user.uid, flower.id, amountToSend);
-                    if (!success) {
+                    const result = await waterFlower(user.uid, flower.id, amountToSend);
+                    if (!result || !result.success) {
                         throw new Error("Sulama başarısız");
+                    }
+                    if (result.newBadge) {
+                        Alert.alert("🎉 Yeni Rozet Açıldı!", `Tebrikler! ${SEED_NAMES[flower.type] || flower.type} çiçeklerini 5. Seviyeye ulaştırarak yeni bir rozet kazandınız!`);
                     }
                 } catch (error) {
                     Alert.alert("Hata", "Sulama işlemi kaydedilemedi.");

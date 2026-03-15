@@ -2,6 +2,9 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { TouchableOpacity, Platform } from 'react-native';
+import { ChevronLeft } from 'lucide-react-native';
+import { AppText } from '@/components/AppText';
 import 'react-native-reanimated';
 import { useEffect, useState } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
@@ -87,9 +90,34 @@ function RootLayoutNav() {
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
             <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-                <Stack>
+                <Stack
+                    screenOptions={({ navigation }) => ({
+                        headerShown: true,
+                        headerTitleAlign: 'center',
+                        headerBackVisible: false,
+                        headerBackTitleVisible: false,
+                        headerTitle: '',
+                        headerShadowVisible: false,
+                        headerLeft: (props) => (
+                            props.canGoBack ? (
+                                <TouchableOpacity 
+                                    onPress={() => navigation.goBack()} 
+                                    style={{ flexDirection: 'row', alignItems: 'center', marginLeft: Platform.OS === 'ios' ? -8 : 0, padding: 8 }}
+                                    activeOpacity={0.7}
+                                >
+                                    <ChevronLeft size={28} color={colorScheme === 'dark' ? '#FFF' : '#000'} />
+                                    <AppText style={{ fontSize: 17, color: colorScheme === 'dark' ? '#FFF' : '#000', marginLeft: -4, fontWeight: '500' }}>
+                                        Geri
+                                    </AppText>
+                                </TouchableOpacity>
+                            ) : null
+                        ),
+                    })}
+                >
                     <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                     <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+                    <Stack.Screen name="room/[id]" options={{ headerShown: false }} />
+                    <Stack.Screen name="settings" options={{ headerShown: false }} />
                     <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
                 </Stack>
                 <StatusBar style="auto" />

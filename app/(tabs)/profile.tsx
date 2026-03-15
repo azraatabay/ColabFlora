@@ -10,12 +10,13 @@ import { useRouter } from 'expo-router';
 import { AppText } from '@/components/AppText';
 import * as ImagePicker from 'expo-image-picker';
 import { auth, db, storage } from '@/firebaseConfig';
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, updateDoc, collection, onSnapshot } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { Ionicons } from '@expo/vector-icons';
 
 const { width } = Dimensions.get('window');
 
-const badgeMap: Record<string, any> = {
+const badgeAssets: Record<string, any> = {
     tulip: require('../../assets/images/lale_rozet.png'),
     rose: require('../../assets/images/gul_rozet.png'),
     daffodil: require('../../assets/images/nergis_rozet.png'),
@@ -24,6 +25,18 @@ const badgeMap: Record<string, any> = {
     daisy: require('../../assets/images/papatya_rozet.png'),
     mushroom: require('../../assets/images/mantar_rozet.png')
 };
+
+const FLOWER_NAMES: Record<string, string> = {
+    tulip: 'Lale',
+    rose: 'Gül',
+    daffodil: 'Nergis',
+    hyacinth: 'Sümbül',
+    cactus: 'Kaktüs',
+    daisy: 'Papatya',
+    mushroom: 'Mantar'
+};
+
+const ALL_POSSIBLE_BADGES = Object.keys(badgeAssets);
 
 const WEEKLY_STATS = [
     { day: 'Pazartesi', hours: '6s 15dk' },
@@ -41,7 +54,7 @@ export default function ProfileScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
 
-    const { plantedFlowers } = useEconomyStore();
+    const { plantedFlowers, badges } = useEconomyStore();
     const { friends, blockUser, removeFriend } = useSocialStore();
 
     const [activeTab, setActiveTab] = useState<'profile' | 'friends'>('profile');
@@ -65,7 +78,10 @@ export default function ProfileScreen() {
             }
         };
         fetchUserData();
-    }, []);
+    }, [auth.currentUser]);
+
+    // Kazanılan rozetlerin isimlerini normalize et (flowerType bazlı)
+    const earnedBadgeTypes = badges.map(b => b.flowerType?.toLowerCase() || b.id.replace('_rozet', '').toLowerCase());
 
     // Fotoğraf Seçme Mantığı
     const handlePickImage = async () => {
@@ -292,21 +308,42 @@ export default function ProfileScreen() {
                         {/* Badges */}
                         <View style={styles.section}>
                             <AppText style={[styles.sectionTitle, { color: theme.text }]}>Çiçek Rozetleri</AppText>
-                            {fullyGrownTypes.length === 0 ? (
-                                <AppText style={[styles.emptyText, { color: '#9CA3AF' }]}>Henüz tam büyümüş bir çiçeğiniz yok.</AppText>
-                            ) : (
-                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.badgesScroll}>
-                                    {fullyGrownTypes.map((type, index) => (
-                                        <View key={index} style={[styles.badgeContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                                            {badgeMap[type] ? (
-                                                <Image source={badgeMap[type]} style={styles.badgeImage} resizeMode="contain" />
-                                            ) : (
-                                                <View style={styles.badgePlaceholder} />
-                                            )}
-                                        </View>
-                                    ))}
-                                </ScrollView>
-                            )}
+                            <View style={styles.badgeGrid}>
+                                {ALL_POSSIBLE_BADGES.map((type) => {
+                                    const isEarned = earnedBadgeTypes.includes(type.toLowerCase());
+                                    const flowerName = FLOWER_NAMES[type] || type;
+
+                                    return (
+                                        <TouchableOpacity 
+                                            key={type} 
+                                            style={[styles.badgeContainer, { backgroundColor: theme.card, borderColor: theme.border }]}
+                                            onPress={() => {
+                                                if (isEarned) {
+                                                    Alert.alert("Tebrikler!", `${flowerName} uzmanı rozetini kazandın.`);
+                                                } else {
+                                                    Alert.alert("Kilitli Rozet", `Bu rozeti açmak için ${flowerName} çiçeğini 5. seviyeye ulaştır.`);
+                                                }
+                                            }}
+                                        >
+                                            <View style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}>
+                                                <Image 
+                                                    source={badgeAssets[type]} 
+                                                    style={[
+                                                        styles.badgeImage, 
+                                                        !isEarned && { opacity: 0.2, tintColor: 'black' }
+                                                    ]} 
+                                                    resizeMode="contain" 
+                                                />
+                                                {!isEarned && (
+                                                    <View style={styles.lockOverlay}>
+                                                        <Ionicons name="lock-closed" size={24} color="#FFF" />
+                                                    </View>
+                                                )}
+                                            </View>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
                         </View>
 
                         {/* Weekly Analysis */}
@@ -377,10 +414,10 @@ export default function ProfileScreen() {
                                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.badgesScroll}>
                                     {/* Mock badges for other user */}
                                     <View style={[styles.badgeContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                                        <Image source={badgeMap['tulip']} style={styles.badgeImage} resizeMode="contain" />
+                                        <Image source={badgeAssets['tulip']} style={styles.badgeImage} resizeMode="contain" />
                                     </View>
                                     <View style={[styles.badgeContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                                        <Image source={badgeMap['rose']} style={styles.badgeImage} resizeMode="contain" />
+                                        <Image source={badgeAssets['rose']} style={styles.badgeImage} resizeMode="contain" />
                                     </View>
                                 </ScrollView>
                             </View>
@@ -398,183 +435,34 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-    },
-    header: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingHorizontal: 24,
-        paddingBottom: 10,
-    },
-    headerTitle: {
-        fontSize: 28,
-        fontWeight: 'bold',
-    },
-    settingsButton: {
-        padding: 8,
-    },
-    profileSection: {
-        alignItems: 'center',
-        marginTop: 0,
-        marginBottom: 20,
-    },
-    avatarPlaceholder: {
-        width: 120,
-        height: 120,
-        borderRadius: 60,
-        borderWidth: 3,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 12,
-        elevation: 4,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 8,
-        overflow: 'hidden',
-    },
-    profileImage: {
-        width: '100%',
-        height: '100%',
-    },
-    changePhotoButton: {
-        paddingVertical: 6,
-        paddingHorizontal: 16,
-        borderRadius: 20,
-        backgroundColor: 'rgba(0,0,0,0.05)',
-        marginBottom: 10,
-    },
-    changePhotoText: {
-        fontSize: 14,
-        fontWeight: '600',
-    },
-    userName: {
-        fontSize: 22,
-        fontWeight: 'bold',
-    },
-    section: {
-        paddingHorizontal: 24,
-        marginBottom: 30,
-    },
-    sectionTitle: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        marginBottom: 16,
-    },
-    emptyText: {
-        fontSize: 14,
-        fontStyle: 'italic',
-    },
-    badgesScroll: {
-        paddingRight: 24,
-        gap: 16,
-    },
-    badgeContainer: {
-        width: 70,
-        height: 70,
-        borderRadius: 35,
-        borderWidth: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        elevation: 2,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.1,
-        shadowRadius: 4,
-        overflow: 'hidden',
-    },
-    badgeImage: {
-        width: 70,
-        height: 70,
-    },
-    badgePlaceholder: {
-        width: 70,
-        height: 70,
-        backgroundColor: '#eee',
-        borderRadius: 35,
-    },
-    statsContainer: {
-        borderRadius: 16,
-        borderWidth: 1,
-        padding: 16,
-        elevation: 2,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 4,
-    },
-    statRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingVertical: 12,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-    },
-    statDay: {
-        fontSize: 16,
-        fontWeight: '500',
-    },
-    statHoursContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    statHours: {
-        fontSize: 16,
-        fontWeight: 'bold',
-    },
-    tabsContainer: {
-        flexDirection: 'row',
-        paddingHorizontal: 20,
-        marginBottom: 10,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: '#ccc',
-    },
-    tab: {
-        flex: 1,
-        paddingVertical: 12,
-        alignItems: 'center',
-    },
-    tabText: {
-        fontSize: 16,
-        fontWeight: 'bold',
-    },
-    friendCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        padding: 16,
-        marginBottom: 12,
-        borderRadius: 16,
-        borderWidth: 1,
-        elevation: 1,
-    },
-    friendAvatarPlaceholder: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginRight: 12,
-    },
-    friendName: {
-        fontSize: 16,
-        fontWeight: '600',
-        flex: 1,
-    },
-    iconButton: {
-        width: 36,
-        height: 36,
-        borderRadius: 18,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    actionBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingVertical: 12,
-        borderRadius: 12,
-        gap: 8,
-    }
+    container: { flex: 1 },
+    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 24, paddingBottom: 10 },
+    headerTitle: { fontSize: 28, fontWeight: 'bold' },
+    settingsButton: { padding: 8 },
+    profileSection: { alignItems: 'center', marginVertical: 30 },
+    avatarPlaceholder: { width: 120, height: 120, borderRadius: 60, borderWidth: 3, borderStyle: 'solid', overflow: 'hidden', justifyContent: 'center', alignItems: 'center', elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8 },
+    profileImage: { width: '100%', height: '100%' },
+    userName: { fontSize: 24, fontWeight: 'bold', marginTop: 15 },
+    section: { paddingHorizontal: 20, marginBottom: 25 },
+    sectionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 15 },
+    badgeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 15, justifyContent: 'flex-start' },
+    badgeContainer: { width: (width - 70) / 4, height: (width - 70) / 4, borderRadius: 20, borderWidth: 1, padding: 8, overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },
+    badgeImage: { width: '100%', height: '100%' },
+    badgePlaceholder: { width: 70, height: 70, backgroundColor: '#eee', borderRadius: 35 },
+    lockOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)' },
+    emptyText: { fontSize: 14, fontStyle: 'italic', textAlign: 'center' },
+    badgesScroll: { gap: 12, paddingRight: 20 },
+    statsContainer: { borderRadius: 16, borderWidth: 1, padding: 16, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4 },
+    statRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
+    statDay: { fontSize: 16, fontWeight: '500' },
+    statHoursContainer: { flexDirection: 'row', alignItems: 'center' },
+    statHours: { fontSize: 16, fontWeight: 'bold' },
+    tabsContainer: { flexDirection: 'row', paddingHorizontal: 20, marginBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#ccc' },
+    tab: { flex: 1, paddingVertical: 12, alignItems: 'center' },
+    tabText: { fontSize: 16, fontWeight: 'bold' },
+    friendCard: { flexDirection: 'row', alignItems: 'center', padding: 16, marginBottom: 12, borderRadius: 16, borderWidth: 1, elevation: 1 },
+    friendAvatarPlaceholder: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+    friendName: { fontSize: 16, fontWeight: '600', flex: 1 },
+    iconButton: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
+    actionBtn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12, gap: 8 }
 });

@@ -1,17 +1,82 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, FlatList, TextInput, Modal, Switch, Alert, TouchableWithoutFeedback, Keyboard } from 'react-native';
 import { Users, Plus, ChevronRight, Lock, Globe } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useRouter } from 'expo-router';
 import { useSocialStore } from '@/store/useSocialStore';
+import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp } from 'firebase/firestore';
+import { db, auth } from '@/firebaseConfig';
+
+const RoomCard = React.memo(({ item, theme, onPress }: any) => {
+    const [memberCount, setMemberCount] = useState(0);
+
+    useEffect(() => {
+        const membersRef = collection(db, 'rooms', item.id, 'members');
+        const unsub = onSnapshot(membersRef, (snap) => {
+            setMemberCount(snap.size);
+        });
+        return () => unsub();
+    }, [item.id]);
+
+    return (
+        <TouchableOpacity
+            style={[styles.roomCard, { backgroundColor: theme.card, borderColor: theme.border }]}
+            onPress={onPress}
+        >
+            <View style={[styles.roomThemeIcon, { backgroundColor: theme.background }]}>
+                <Text style={styles.emojiText}>{item.theme}</Text>
+            </View>
+
+            <View style={styles.roomInfo}>
+                <Text style={[styles.roomName, { color: theme.text }]}>{item.name}</Text>
+                <View style={styles.roomDetails}>
+                    {item.isPrivate ?
+                        <Lock size={14} color={theme.icon} style={{ marginRight: 4 }} /> :
+                        <Globe size={14} color={theme.icon} style={{ marginRight: 4 }} />
+                    }
+                    <Text style={[styles.roomDetailText, { color: theme.icon, marginRight: 15 }]}>
+                        {item.isPrivate ? "Özel" : "Herkese Açık"}
+                    </Text>
+
+                    <Users size={14} color={theme.icon} style={{ marginRight: 4 }} />
+                    <Text style={[styles.roomDetailText, { color: theme.icon }]}>
+                        {memberCount} Kişi Çalışıyor
+                    </Text>
+                </View>
+                {item.description && <Text style={[styles.roomDesc, { color: theme.icon }]} numberOfLines={1}>{item.description}</Text>}
+            </View>
+
+            <ChevronRight size={24} color={theme.icon} />
+        </TouchableOpacity>
+    );
+});
 
 export default function GroupsScreen() {
     const colorScheme = useColorScheme();
     const theme = Colors[colorScheme ?? 'light'];
     const router = useRouter();
 
-    const { rooms, createRoom, joinRoom } = useSocialStore();
+    const { joinRoom } = useSocialStore();
+
+    // Firebase Rooms State
+    const [rooms, setRooms] = useState<any[]>([]);
+
+    useEffect(() => {
+        const q = query(collection(db, 'rooms'), orderBy('createdAt', 'desc'));
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            const roomsData = snapshot.docs.map(doc => ({
+                id: doc.id,
+                ...doc.data()
+            }));
+            setRooms(roomsData);
+        }, (error) => {
+            console.error("Error fetching rooms:", error);
+            Alert.alert("Hata", "Odalar yüklenirken bir sorun oluştu.");
+        });
+
+        return () => unsubscribe();
+    }, []);
 
     // Create Room State
     const [modalVisible, setModalVisible] = useState(false);
@@ -25,18 +90,27 @@ export default function GroupsScreen() {
     const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
     const [joinPin, setJoinPin] = useState('');
 
-    const handleCreateRoom = () => {
+    const handleCreateRoom = async () => {
         if (newRoomName.trim()) {
-            createRoom({
-                name: newRoomName.trim(),
-                isPrivate,
-                pin: isPrivate ? pin : undefined,
-                theme: '🎓',
-                description: newRoomDescription.trim() || undefined
-            });
-            setModalVisible(false);
-            // Reset forms
-            setNewRoomName(''); setNewRoomDescription(''); setIsPrivate(false); setPin('');
+            try {
+                const uid = auth.currentUser?.uid || 'anonymous';
+                await addDoc(collection(db, 'rooms'), {
+                    name: newRoomName.trim(),
+                    description: newRoomDescription.trim() || null,
+                    isPrivate,
+                    pin: isPrivate ? pin : null,
+                    theme: '🎓', // Default theme, could be dynamic
+                    createdBy: uid,
+                    createdAt: serverTimestamp(),
+                });
+                
+                setModalVisible(false);
+                // Reset forms
+                setNewRoomName(''); setNewRoomDescription(''); setIsPrivate(false); setPin('');
+            } catch (error) {
+                console.error("Error creating room:", error);
+                Alert.alert("Hata", "Oda oluşturulamadı. Lütfen bağlantınızı kontrol edin.");
+            }
         }
     };
 
@@ -52,8 +126,8 @@ export default function GroupsScreen() {
 
     const handleJoinPrivateRoom = () => {
         if (selectedRoomId) {
-            const success = joinRoom(selectedRoomId, joinPin);
-            if (success) {
+            const room = rooms.find(r => r.id === selectedRoomId);
+            if (room && room.pin === joinPin) {
                 setJoinModalVisible(false);
                 router.push(`/room/${selectedRoomId}` as any);
             } else {
@@ -81,35 +155,7 @@ export default function GroupsScreen() {
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={styles.listContainer}
                 renderItem={({ item }) => (
-                    <TouchableOpacity
-                        style={[styles.roomCard, { backgroundColor: theme.card, borderColor: theme.border }]}
-                        onPress={() => handlePressRoom(item)}
-                    >
-                        <View style={[styles.roomThemeIcon, { backgroundColor: theme.background }]}>
-                            <Text style={styles.emojiText}>{item.theme}</Text>
-                        </View>
-
-                        <View style={styles.roomInfo}>
-                            <Text style={[styles.roomName, { color: theme.text }]}>{item.name}</Text>
-                            <View style={styles.roomDetails}>
-                                {item.isPrivate ?
-                                    <Lock size={14} color={theme.icon} style={{ marginRight: 4 }} /> :
-                                    <Globe size={14} color={theme.icon} style={{ marginRight: 4 }} />
-                                }
-                                <Text style={[styles.roomDetailText, { color: theme.icon, marginRight: 15 }]}>
-                                    {item.isPrivate ? "Özel" : "Herkese Açık"}
-                                </Text>
-
-                                <Users size={14} color={theme.icon} style={{ marginRight: 4 }} />
-                                <Text style={[styles.roomDetailText, { color: theme.icon }]}>
-                                    {item.activeUsers} Kişi Çalışıyor
-                                </Text>
-                            </View>
-                            {item.description && <Text style={[styles.roomDesc, { color: theme.icon }]} numberOfLines={1}>{item.description}</Text>}
-                        </View>
-
-                        <ChevronRight size={24} color={theme.icon} />
-                    </TouchableOpacity>
+                    <RoomCard item={item} theme={theme} onPress={() => handlePressRoom(item)} />
                 )}
             />
 
