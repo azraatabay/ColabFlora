@@ -167,7 +167,7 @@ export default function RoomDetailScreen() {
             if (docSnap.exists()) {
                 setRoom({ id: docSnap.id, ...docSnap.data() });
             }
-        });
+        }, (error) => console.error("Room listener error:", error));
 
         // 2. Members & Their Real-time Tasks
         const membersRef = collection(db, 'rooms', roomId, 'members');
@@ -180,7 +180,7 @@ export default function RoomDetailScreen() {
             // Note: For full real-time tasks without infinite loops, we can use a separate useEffect to watch `m.map(x=>x.id)`
             // We pass the raw member data first. The next useEffect will enhance it with tasks.
             setMembers(m);
-        });
+        }, (error) => console.error("Members listener error:", error));
 
         // 3. Messages
         const messagesRef = collection(db, 'rooms', roomId, 'messages');
@@ -188,7 +188,7 @@ export default function RoomDetailScreen() {
         const unsubMessages = onSnapshot(qMessages, (snapshot) => {
             const msgs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
             setGroupMessages(msgs);
-        });
+        }, (error) => console.error("Messages listener error:", error));
 
         // Join room
         let isJoined = false;

@@ -3,7 +3,7 @@ import {
   createUserWithEmailAndPassword,
   signOut,
 } from 'firebase/auth';
-import { setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth } from '@/firebaseConfig';
 import { getUsersRef } from './database';
 
@@ -23,11 +23,7 @@ export const registerUser = async (email: string, password: string, username: st
 
   // users koleksiyonuna ekle (converter destekli fonksiyonumuzla)
   const usersRef = getUsersRef();
-  const newUserDocRef = usersRef.doc(uid); // tip güvenli ref, altını çizebilirse doc(usersRef, uid) kullanılır yeni versiyonda
-
-  // Modular SDK için doc(collectionRef, id) doğru sentakstır, ondan emin olmak için:
-  import { doc } from 'firebase/firestore';
-  const refinedDocRef = doc(getUsersRef(), uid);
+  const refinedDocRef = doc(usersRef, uid);
   
   await setDoc(refinedDocRef, {
     uid,

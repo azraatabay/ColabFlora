@@ -5,7 +5,7 @@ import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useRouter } from 'expo-router';
 import { useSocialStore } from '@/store/useSocialStore';
-import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, where, updateDoc, doc, arrayUnion } from 'firebase/firestore';
 import { db, auth } from '@/firebaseConfig';
 
 const RoomCard = React.memo(({ item, theme, onPress }: any) => {
@@ -15,6 +15,8 @@ const RoomCard = React.memo(({ item, theme, onPress }: any) => {
         const membersRef = collection(db, 'rooms', item.id, 'members');
         const unsub = onSnapshot(membersRef, (snap) => {
             setMemberCount(snap.size);
+        }, (error) => {
+            console.error("RoomCard members listener error:", error);
         });
         return () => unsub();
     }, [item.id]);
@@ -64,15 +66,11 @@ export default function GroupsScreen() {
     const [rooms, setRooms] = useState<any[]>([]);
 
     useEffect(() => {
-        const uid = auth.currentUser?.uid;
-        if (!uid) {
-            setRooms([]);
-            return;
-        }
+        if (!auth.currentUser?.uid) return; // Auth yoksa istek atma
 
         const q = query(
             collection(db, 'rooms'),
-            where('members', 'array-contains', uid)
+            orderBy('createdAt', 'desc')
         );
         
         const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -89,10 +87,7 @@ export default function GroupsScreen() {
             });
 
             setRooms(roomsData);
-        }, (error) => {
-            console.error("Error fetching rooms:", error);
-            Alert.alert("Hata", "Odalar yüklenirken bir sorun oluştu.");
-        });
+        }, (error) => console.error(error));
 
         return () => unsubscribe();
     }, []);
@@ -112,20 +107,20 @@ export default function GroupsScreen() {
     const handleCreateRoom = async () => {
         if (newRoomName.trim()) {
             try {
-                const uid = auth.currentUser?.uid || 'anonymous';
+                if (!auth.currentUser?.uid) return;
+                
                 await addDoc(collection(db, 'rooms'), {
                     name: newRoomName.trim(),
                     description: newRoomDescription.trim() || null,
                     isPrivate,
                     pin: isPrivate ? pin : null,
-                    theme: '🎓', // Default theme, could be dynamic
-                    createdBy: uid,
-                    createdAt: serverTimestamp(),
-                    members: [uid] // Automatically add the creator as member
+                    theme: '🎓',
+                    members: [auth.currentUser.uid], 
+                    createdBy: auth.currentUser.uid, 
+                    createdAt: serverTimestamp() 
                 });
                 
                 setModalVisible(false);
-                // Reset forms
                 setNewRoomName(''); setNewRoomDescription(''); setIsPrivate(false); setPin('');
             } catch (error) {
                 console.error("Error creating room:", error);
@@ -134,20 +129,38 @@ export default function GroupsScreen() {
         }
     };
 
-    const handlePressRoom = (room: any) => {
+    const handlePressRoom = async (room: any) => {
         if (room.isPrivate) {
             setSelectedRoomId(room.id);
             setJoinPin('');
             setJoinModalVisible(true);
         } else {
+            try {
+                if (auth.currentUser?.uid) {
+                    await updateDoc(doc(db, 'rooms', room.id), {
+                        members: arrayUnion(auth.currentUser.uid)
+                    });
+                }
+            } catch (error) {
+                console.error("Error joining room:", error);
+            }
             router.push(`/room/${room.id}` as any);
         }
     };
 
-    const handleJoinPrivateRoom = () => {
+    const handleJoinPrivateRoom = async () => {
         if (selectedRoomId) {
             const room = rooms.find(r => r.id === selectedRoomId);
             if (room && room.pin === joinPin) {
+                try {
+                    if (auth.currentUser?.uid) {
+                        await updateDoc(doc(db, 'rooms', selectedRoomId), {
+                            members: arrayUnion(auth.currentUser.uid)
+                        });
+                    }
+                } catch (error) {
+                    console.error("Error joining private room:", error);
+                }
                 setJoinModalVisible(false);
                 router.push(`/room/${selectedRoomId}` as any);
             } else {
