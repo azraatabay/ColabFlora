@@ -5,7 +5,7 @@ import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useRouter } from 'expo-router';
 import { useSocialStore } from '@/store/useSocialStore';
-import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, where } from 'firebase/firestore';
 import { db, auth } from '@/firebaseConfig';
 
 const RoomCard = React.memo(({ item, theme, onPress }: any) => {
@@ -23,23 +23,24 @@ const RoomCard = React.memo(({ item, theme, onPress }: any) => {
         <TouchableOpacity
             style={[styles.roomCard, { backgroundColor: theme.card, borderColor: theme.border }]}
             onPress={onPress}
+            activeOpacity={0.7}
         >
-            <View style={[styles.roomThemeIcon, { backgroundColor: theme.background }]}>
+            <View style={[styles.roomThemeIcon, { backgroundColor: '#F1F8E9' }]}>
                 <Text style={styles.emojiText}>{item.theme}</Text>
             </View>
 
             <View style={styles.roomInfo}>
-                <Text style={[styles.roomName, { color: theme.text }]}>{item.name}</Text>
+                <Text style={[styles.roomName, { color: theme.text }]} numberOfLines={1}>{item.name}</Text>
                 <View style={styles.roomDetails}>
                     {item.isPrivate ?
-                        <Lock size={14} color={theme.icon} style={{ marginRight: 4 }} /> :
-                        <Globe size={14} color={theme.icon} style={{ marginRight: 4 }} />
+                        <Lock size={12} color={theme.icon} style={{ marginRight: 4 }} /> :
+                        <Globe size={12} color={theme.icon} style={{ marginRight: 4 }} />
                     }
                     <Text style={[styles.roomDetailText, { color: theme.icon, marginRight: 15 }]}>
                         {item.isPrivate ? "Özel" : "Herkese Açık"}
                     </Text>
 
-                    <Users size={14} color={theme.icon} style={{ marginRight: 4 }} />
+                    <Users size={12} color={theme.icon} style={{ marginRight: 4 }} />
                     <Text style={[styles.roomDetailText, { color: theme.icon }]}>
                         {memberCount} Kişi Çalışıyor
                     </Text>
@@ -47,7 +48,7 @@ const RoomCard = React.memo(({ item, theme, onPress }: any) => {
                 {item.description && <Text style={[styles.roomDesc, { color: theme.icon }]} numberOfLines={1}>{item.description}</Text>}
             </View>
 
-            <ChevronRight size={24} color={theme.icon} />
+            <ChevronRight size={20} color={theme.icon} />
         </TouchableOpacity>
     );
 });
@@ -63,12 +64,30 @@ export default function GroupsScreen() {
     const [rooms, setRooms] = useState<any[]>([]);
 
     useEffect(() => {
-        const q = query(collection(db, 'rooms'), orderBy('createdAt', 'desc'));
+        const uid = auth.currentUser?.uid;
+        if (!uid) {
+            setRooms([]);
+            return;
+        }
+
+        const q = query(
+            collection(db, 'rooms'),
+            where('members', 'array-contains', uid)
+        );
+        
         const unsubscribe = onSnapshot(q, (snapshot) => {
             const roomsData = snapshot.docs.map(doc => ({
                 id: doc.id,
                 ...doc.data()
             }));
+
+            // Sort by createdAt locally since we're using array-contains
+            roomsData.sort((a: any, b: any) => {
+                const dateA = a.createdAt?.toDate()?.getTime() || 0;
+                const dateB = b.createdAt?.toDate()?.getTime() || 0;
+                return dateB - dateA;
+            });
+
             setRooms(roomsData);
         }, (error) => {
             console.error("Error fetching rooms:", error);
@@ -102,6 +121,7 @@ export default function GroupsScreen() {
                     theme: '🎓', // Default theme, could be dynamic
                     createdBy: uid,
                     createdAt: serverTimestamp(),
+                    members: [uid] // Automatically add the creator as member
                 });
                 
                 setModalVisible(false);
@@ -137,27 +157,38 @@ export default function GroupsScreen() {
     };
 
     return (
-        <View style={[styles.container, { backgroundColor: theme.background }]}>
-            <View style={[styles.header, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+        <View style={[styles.container, { backgroundColor: '#F1F8E9' }]}>
+            <View style={[styles.header, { backgroundColor: theme.card }]}>
                 <Text style={[styles.title, { color: theme.text }]}>Ortak Çalışma Odaları</Text>
                 <TouchableOpacity
-                    style={[styles.createButton, { backgroundColor: theme.accent }]}
+                    style={[styles.createButton, { backgroundColor: '#4a6741' }]}
                     onPress={() => setModalVisible(true)}
                 >
-                    <Plus size={20} color="#fff" />
+                    <Plus size={18} color="#fff" />
                     <Text style={styles.createButtonText}>Oda Kur</Text>
                 </TouchableOpacity>
             </View>
 
-            <FlatList
-                data={rooms}
-                keyExtractor={item => item.id}
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={styles.listContainer}
-                renderItem={({ item }) => (
-                    <RoomCard item={item} theme={theme} onPress={() => handlePressRoom(item)} />
-                )}
-            />
+            {rooms.length === 0 ? (
+                <View style={styles.emptyStateContainer}>
+                    <Text style={[styles.emptyStateIcon, { fontSize: 64, marginBottom: 15 }]}>🌱</Text>
+                    <Text style={[styles.emptyStateTitle, { color: theme.text }]}>Odaklanma Zamanı!</Text>
+                    <Text style={[styles.emptyStateText, { color: theme.icon }]}>
+                        Henüz bir odaya katılmadın. Hemen {'\n'}
+                        <Text style={{ fontWeight: 'bold', color: '#4a6741' }}>+ Oda Kur</Text> butonuna tıklayarak ilk odanı oluştur!
+                    </Text>
+                </View>
+            ) : (
+                <FlatList
+                    data={rooms}
+                    keyExtractor={item => item.id}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={styles.listContainer}
+                    renderItem={({ item }) => (
+                        <RoomCard item={item} theme={theme} onPress={() => handlePressRoom(item)} />
+                    )}
+                />
+            )}
 
             {/* Oda Kurma Modalı */}
             <Modal animationType="fade" transparent={true} visible={modalVisible} onRequestClose={() => setModalVisible(false)}>
@@ -255,14 +286,14 @@ const styles = StyleSheet.create({
     createButton: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, gap: 5 },
     createButtonText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
     listContainer: { padding: 15 },
-    roomCard: { flexDirection: 'row', alignItems: 'center', padding: 15, marginBottom: 12, borderRadius: 16, borderWidth: 1 },
-    roomThemeIcon: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', marginRight: 15 },
+    roomCard: { flexDirection: 'row', alignItems: 'center', padding: 15, marginBottom: 15, borderRadius: 16, backgroundColor: '#FFF', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
+    roomThemeIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginRight: 15 },
     emojiText: { fontSize: 24 },
     roomInfo: { flex: 1 },
-    roomName: { fontSize: 16, fontWeight: 'bold', marginBottom: 4 },
+    roomName: { fontSize: 16, fontWeight: '700', marginBottom: 6, color: '#2d3a28' },
     roomDetails: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
-    roomDetailText: { fontSize: 13 },
-    roomDesc: { fontSize: 12 },
+    roomDetailText: { fontSize: 13, fontWeight: '500', color: '#888' },
+    roomDesc: { fontSize: 12, marginTop: 4, color: '#aaa' },
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
     modalView: { width: '85%', borderRadius: 20, padding: 20, borderWidth: 1 },
     modalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
@@ -271,5 +302,9 @@ const styles = StyleSheet.create({
     switchLabel: { fontSize: 16, fontWeight: '500' },
     modalButtons: { flexDirection: 'row', justifyContent: 'space-between', gap: 15, marginTop: 10 },
     modalButton: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
-    modalButtonText: { fontWeight: 'bold', fontSize: 16 }
+    modalButtonText: { fontWeight: 'bold', fontSize: 16 },
+    emptyStateContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30, paddingBottom: 100 },
+    emptyStateIcon: { fontSize: 72, marginBottom: 20 },
+    emptyStateTitle: { fontSize: 22, fontWeight: 'bold', marginBottom: 10, textAlign: 'center' },
+    emptyStateText: { fontSize: 16, textAlign: 'center', lineHeight: 24, opacity: 0.8 }
 });

@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 const { width } = Dimensions.get('window');
 
-const badgeAssets: Record<string, any> = {
+const badgeAssetMap: Record<string, any> = {
     tulip: require('../../assets/images/lale_rozet.png'),
     rose: require('../../assets/images/gul_rozet.png'),
     daffodil: require('../../assets/images/nergis_rozet.png'),
@@ -36,7 +36,8 @@ const FLOWER_NAMES: Record<string, string> = {
     mushroom: 'Mantar'
 };
 
-const ALL_POSSIBLE_BADGES = Object.keys(badgeAssets);
+// Tüm olası rozetlerin dizisi (sadece isimlerini listelemek isterseniz)
+const ALL_POSSIBLE_BADGES = Object.keys(badgeAssetMap);
 
 const WEEKLY_STATS = [
     { day: 'Pazartesi', hours: '6s 15dk' },
@@ -308,42 +309,51 @@ export default function ProfileScreen() {
                         {/* Badges */}
                         <View style={styles.section}>
                             <AppText style={[styles.sectionTitle, { color: theme.text }]}>Çiçek Rozetleri</AppText>
-                            <View style={styles.badgeGrid}>
-                                {ALL_POSSIBLE_BADGES.map((type) => {
-                                    const isEarned = earnedBadgeTypes.includes(type.toLowerCase());
+                            <ScrollView 
+                                horizontal 
+                                showsHorizontalScrollIndicator={false} 
+                                contentContainerStyle={{ paddingHorizontal: 16, gap: 15, justifyContent: 'flex-start', flexGrow: 1 }}
+                            >
+                                {ALL_POSSIBLE_BADGES.map((type, index) => {
+                                    const isBadgeUnlocked = earnedBadgeTypes.includes(type.toLowerCase());
                                     const flowerName = FLOWER_NAMES[type] || type;
+                                    const imageSource = badgeAssetMap[type];
 
                                     return (
                                         <TouchableOpacity 
-                                            key={type} 
-                                            style={[styles.badgeContainer, { backgroundColor: theme.card, borderColor: theme.border }]}
+                                            key={`${type}-${index}`} 
+                                            style={[styles.earnedBadgeContainer, { borderColor: isBadgeUnlocked ? '#ddd' : '#eee' }]}
                                             onPress={() => {
-                                                if (isEarned) {
+                                                if (isBadgeUnlocked) {
                                                     Alert.alert("Tebrikler!", `${flowerName} uzmanı rozetini kazandın.`);
                                                 } else {
                                                     Alert.alert("Kilitli Rozet", `Bu rozeti açmak için ${flowerName} çiçeğini 5. seviyeye ulaştır.`);
                                                 }
                                             }}
                                         >
-                                            <View style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}>
+                                            {imageSource ? (
                                                 <Image 
-                                                    source={badgeAssets[type]} 
+                                                    source={imageSource} 
                                                     style={[
-                                                        styles.badgeImage, 
-                                                        !isEarned && { opacity: 0.2, tintColor: 'black' }
+                                                        styles.earnedBadgeImage,
+                                                        !isBadgeUnlocked && { tintColor: 'gray', opacity: 0.6 }
                                                     ]} 
-                                                    resizeMode="contain" 
+                                                    resizeMode="cover" 
                                                 />
-                                                {!isEarned && (
-                                                    <View style={styles.lockOverlay}>
-                                                        <Ionicons name="lock-closed" size={24} color="#FFF" />
-                                                    </View>
-                                                )}
-                                            </View>
+                                            ) : (
+                                                <View style={styles.fallbackBadge}>
+                                                    {/* Varsayılan, silik bir rozet/saksı görünümü */}
+                                                </View>
+                                            )}
+                                            {!isBadgeUnlocked && (
+                                                <View style={{ position: 'absolute', top: 5, right: 5, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 10, padding: 2 }}>
+                                                    <Ionicons name="lock-closed" size={12} color="#FFF" />
+                                                </View>
+                                            )}
                                         </TouchableOpacity>
                                     );
                                 })}
-                            </View>
+                            </ScrollView>
                         </View>
 
                         {/* Weekly Analysis */}
@@ -412,13 +422,13 @@ export default function ProfileScreen() {
                             <View style={[styles.section, { width: '100%' }]}>
                                 <AppText style={[styles.sectionTitle, { color: theme.text }]}>Çiçek Rozetleri</AppText>
                                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.badgesScroll}>
-                                    {/* Mock badges for other user */}
-                                    <View style={[styles.badgeContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                                        <Image source={badgeAssets['tulip']} style={styles.badgeImage} resizeMode="contain" />
-                                    </View>
-                                    <View style={[styles.badgeContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                                        <Image source={badgeAssets['rose']} style={styles.badgeImage} resizeMode="contain" />
-                                    </View>
+                                     {/* Mock badges for other user */}
+                                     <View style={[styles.earnedBadgeContainer, { borderColor: '#ddd' }]}>
+                                         <Image source={badgeAssetMap['tulip']} style={styles.earnedBadgeImage} resizeMode="cover" />
+                                     </View>
+                                     <View style={[styles.earnedBadgeContainer, { borderColor: '#ddd' }]}>
+                                         <Image source={badgeAssetMap['rose']} style={styles.earnedBadgeImage} resizeMode="cover" />
+                                     </View>
                                 </ScrollView>
                             </View>
 
@@ -446,10 +456,9 @@ const styles = StyleSheet.create({
     section: { paddingHorizontal: 20, marginBottom: 25 },
     sectionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 15 },
     badgeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 15, justifyContent: 'flex-start' },
-    badgeContainer: { width: (width - 70) / 4, height: (width - 70) / 4, borderRadius: 20, borderWidth: 1, padding: 8, overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },
-    badgeImage: { width: '100%', height: '100%' },
-    badgePlaceholder: { width: 70, height: 70, backgroundColor: '#eee', borderRadius: 35 },
-    lockOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)' },
+    earnedBadgeContainer: { width: 70, height: 70, borderRadius: 35, borderWidth: 2, overflow: 'hidden', justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff' },
+    earnedBadgeImage: { width: '100%', height: '100%' },
+    fallbackBadge: { width: '100%', height: '100%', backgroundColor: '#eee', borderRadius: 35 },
     emptyText: { fontSize: 14, fontStyle: 'italic', textAlign: 'center' },
     badgesScroll: { gap: 12, paddingRight: 20 },
     statsContainer: { borderRadius: 16, borderWidth: 1, padding: 16, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4 },

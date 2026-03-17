@@ -90,8 +90,6 @@ const generateStrongPassword = (): string => {
 export default function RegisterScreen() {
     const router = useRouter();
 
-    const [firstName, setFirstName] = useState('');
-    const [lastName, setLastName] = useState('');
     const [username, setUsername] = useState('');
     const [phone, setPhone] = useState('');
     const [email, setEmail] = useState('');
@@ -125,8 +123,6 @@ export default function RegisterScreen() {
 
     // ── Kayıt butonu aktif mi ──
     const isRegisterEnabled =
-        firstName.trim().length > 0 &&
-        lastName.trim().length > 0 &&
         username.trim().length >= 3 &&
         phone.trim().length > 0 &&
         isValidEmail(email.trim()) &&
@@ -206,8 +202,6 @@ export default function RegisterScreen() {
     const validate = (): boolean => {
         const newErrors: { [key: string]: string } = {};
 
-        if (!firstName.trim()) newErrors.firstName = 'Ad alanı boş bırakılamaz.';
-        if (!lastName.trim()) newErrors.lastName = 'Soyad alanı boş bırakılamaz.';
         if (!username.trim()) {
             newErrors.username = 'Kullanıcı adı boş bırakılamaz.';
         } else if (username.trim().length < 3) {
@@ -267,20 +261,12 @@ export default function RegisterScreen() {
                 password
             );
 
-            // Kullanıcı profiline ad soyad ekle
-            await updateProfile(userCredential.user, {
-                displayName: `${firstName.trim()} ${lastName.trim()}`,
-            });
-
             // Kullanıcı bilgilerini Firestore'a kaydet
             await setDoc(doc(db, 'users', userCredential.user.uid), {
                 uid: userCredential.user.uid,
-                firstName: firstName.trim(),
-                lastName: lastName.trim(),
                 username: username.trim().toLowerCase(),
                 phone: phone.trim(),
                 email: email.trim().toLowerCase(),
-                displayName: `${firstName.trim()} ${lastName.trim()}`,
                 totalFlora: 100,
                 totalFocusTime: 0,
                 createdAt: serverTimestamp(),
@@ -473,14 +459,6 @@ export default function RegisterScreen() {
                 {/* ── Kart ── */}
                 <View style={styles.card}>
                     <Text style={styles.cardTitle}>Kayıt Olun</Text>
-
-                    {renderInput('Ad:', firstName, setFirstName, 'firstName', {
-                        placeholder: 'Adınız',
-                    })}
-
-                    {renderInput('Soyad:', lastName, setLastName, 'lastName', {
-                        placeholder: 'Soyadınız',
-                    })}
 
                     {renderInput('Kullanıcı Adı:', username, setUsername, 'username', {
                         placeholder: 'kullanici_adi',

@@ -182,8 +182,6 @@ export default function CalendarScreen() {
     let userData = {
       email: auth.currentUser.email || '',
       displayName: auth.currentUser.displayName || '',
-      firstName: '',
-      lastName: '',
       username: ''
     };
 
@@ -193,8 +191,6 @@ export default function CalendarScreen() {
       const userDocSnap = await getDoc(userDocRef);
       if (userDocSnap.exists()) {
          const data = userDocSnap.data();
-         userData.firstName = data.firstName || '';
-         userData.lastName = data.lastName || '';
          userData.username = data.username || '';
          if (!userData.email) userData.email = data.email || '';
          if (!userData.displayName) userData.displayName = data.displayName || '';
@@ -208,8 +204,6 @@ export default function CalendarScreen() {
         uid: uid,
         email: userData.email,
         displayName: userData.displayName,
-        firstName: userData.firstName,
-        lastName: userData.lastName,
         username: userData.username
       });
       setNewTaskTitle('');

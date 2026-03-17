@@ -204,6 +204,12 @@ export default function RoomDetailScreen() {
                     privacyGoalsVisible: privacyVisible,
                     joinedAt: serverTimestamp()
                 }, { merge: true });
+
+                // Add uid to room's members array
+                await updateDoc(doc(db, 'rooms', roomId), {
+                    members: arrayUnion(currentUid)
+                });
+
                 isJoined = true;
                 useSocialStore.setState({ activeRoomId: roomId });
             } catch(e) { console.error("Error joining:", e); }
@@ -219,6 +225,11 @@ export default function RoomDetailScreen() {
                 try {
                     useSocialStore.setState({ activeRoomId: null });
                     await deleteDoc(doc(membersRef, currentUid));
+                    
+                    // Remove uid from room's members array
+                    await updateDoc(doc(db, 'rooms', roomId), {
+                        members: arrayRemove(currentUid)
+                    });
                 } catch(e) { console.error("Error leaving:", e); }
             };
             leaveRoom();

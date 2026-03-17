@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { StyleSheet, View, TouchableOpacity, Alert, TextInput, Animated, Easing } from 'react-native';
-import { Play, Pause, RotateCcw, Plus, Minus } from 'lucide-react-native';
+import { Play, Pause, RotateCcw, Plus, Minus, XSquare } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useEconomyStore } from '@/store/useEconomyStore';
@@ -44,7 +44,10 @@ export default function PomodoroScreen() {
     // Animation refs
     const animatedProgress = useRef(new Animated.Value(1)).current;
 
-    const currentFloraReward = Math.max(1, Math.round((selectedMinutes / 25) * 10));
+    // 1 Dakika = 1 Flora hesaplaması
+    // 40 dk üzerinde hedef ise bitince ekstra +5 bonus eklenecek (Kazanım anında)
+    const elapsedMinutes = Math.floor((selectedMinutes * 60 - timeLeft) / 60);
+    const potentialFullReward = selectedMinutes + (selectedMinutes >= 40 ? 5 : 0);
 
     const activeRoomId = useSocialStore(state => state.activeRoomId);
 
@@ -86,14 +89,14 @@ export default function PomodoroScreen() {
                     try {
                         const userRef = doc(db, 'users', user.uid);
                         await updateDoc(userRef, {
-                            totalFlora: increment(currentFloraReward),
+                            totalFlora: increment(potentialFullReward),
                             totalFocusTime: increment(selectedMinutes)
                         });
 
                         const pomodorosRef = collection(db, 'users', user.uid, 'pomodoros');
                         await addDoc(pomodorosRef, {
                             duration: selectedMinutes,
-                            earnedFlora: currentFloraReward,
+                            earnedFlora: potentialFullReward,
                             completedAt: serverTimestamp()
                         });
                     } catch (error) {
@@ -106,14 +109,14 @@ export default function PomodoroScreen() {
 
             Alert.alert(
                 "Tebrikler! 🎉",
-                `Çalışma tamamlandı! ${currentFloraReward} Flora kazandın. Şimdi tohum alabilir veya bitkilerini sulayabilirsin!`
+                `Çalışma tamamlandı! ${potentialFullReward} Flora kazandın. Şimdi tohum alabilir veya bitkilerini sulayabilirsin!`
             );
             setTimeLeft(selectedMinutes * 60);
             animatedProgress.setValue(1);
         }
 
         return () => clearInterval(interval);
-    }, [isActive, timeLeft, currentFloraReward, selectedMinutes, animatedProgress]);
+    }, [isActive, timeLeft, potentialFullReward, selectedMinutes, animatedProgress]);
 
     const toggleTimer = () => setIsActive(!isActive);
 
@@ -121,6 +124,47 @@ export default function PomodoroScreen() {
         setIsActive(false);
         setTimeLeft(selectedMinutes * 60);
         animatedProgress.setValue(1);
+    };
+
+    const handleCancel = () => {
+        setIsActive(false); // Zamanlayıcıyı duraklat
+
+        const title = "İptal Et";
+        const message = selectedMinutes >= 40 
+            ? `Şu an ${elapsedMinutes} flora kazandınız. Eğer hedeflediğiniz pomodoroyu tamamlarsanız +5 flora daha kazanacaksınız. İptal etmek istiyor musunuz?`
+            : `Şu an ${elapsedMinutes} flora kazandınız. İptal etmek istiyor musunuz?`;
+
+        Alert.alert(
+            title,
+            message,
+            [
+                { 
+                    text: "Hayır/Vazgeç", 
+                    style: "cancel",
+                    onPress: () => setIsActive(true) // Kaldığı yerden devam
+                },
+                { 
+                    text: "Evet/İptal Et", 
+                    style: "destructive",
+                    onPress: async () => {
+                        const user = auth.currentUser;
+                        if (user && elapsedMinutes > 0) {
+                             try {
+                                 const userRef = doc(db, 'users', user.uid);
+                                 await updateDoc(userRef, {
+                                     totalFlora: increment(elapsedMinutes),
+                                     totalFocusTime: increment(elapsedMinutes)
+                                 });
+                             } catch (error) {
+                                  console.error("Iptal sirasinda Flora eklenirken hata: ", error);
+                             }
+                        }
+                        // Sayaç sıfırlama
+                        resetTimer();
+                    }
+                }
+            ]
+        );
     };
 
     const handleMinutesChange = (text: string) => {
@@ -221,6 +265,15 @@ export default function PomodoroScreen() {
             )}
 
             <View style={styles.controlsRow}>
+                {isActive && (
+                     <TouchableOpacity
+                         style={[styles.controlButton, { backgroundColor: '#FF4C4C' }]} // Kırmızımtırak iptal tonu
+                         onPress={handleCancel}
+                     >
+                         <XSquare size={32} color="#FFF" />
+                     </TouchableOpacity>
+                )}
+
                 <TouchableOpacity
                     style={[styles.controlButton, { backgroundColor: isActive ? theme.border : theme.primary }]}
                     onPress={toggleTimer}
@@ -237,7 +290,7 @@ export default function PomodoroScreen() {
             </View>
 
             <AppText style={[styles.infoText, { color: theme.icon }]}>
-                25 dakikalık odaklanma sana 25 Flora kazandırır
+                odaklandığınız her dakika 1 flora kazandırır
             </AppText>
         </View>
     );

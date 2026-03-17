@@ -6,7 +6,8 @@ import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useEconomyStore } from '@/store/useEconomyStore';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { auth } from '@/firebaseConfig';
+import { auth, db } from '@/firebaseConfig';
+import { doc, updateDoc, setDoc, getDoc, increment } from 'firebase/firestore';
 
 const SHOP_ITEMS = [
     { id: 'water', name: 'Can Suyu', price: 5, icon: Droplets, type: 'water', isImage: false },
@@ -29,6 +30,11 @@ export default function MarketScreen() {
 
     const { flora, spendFlora, addWater, buySeedToInventory } = useEconomyStore();
 
+    // Debounce refs for Water optimization
+    const pendingWaterRef = React.useRef(0);
+    const pendingFloraRef = React.useRef(0);
+    const debounceTimerRef = React.useRef<any>(null);
+
     const handleBuy = async (item: any) => {
         const user = auth.currentUser;
         if (!user) {
@@ -36,72 +42,110 @@ export default function MarketScreen() {
             return;
         }
 
+        // ── Can Suyu (Water) için Optimistic UI & Debounce Yapısı ──
+        if (item.type === 'water') {
+            if (flora < item.price) {
+                Alert.alert("Yetersiz Flora", "Bu ürünü almak için daha fazla çalışmalısın.");
+                return;
+            }
+
+            // 1. Otimistik UI (Anında State Güncelleme, bekleme yok, asenkron bloke yok)
+            useEconomyStore.setState(state => ({
+                flora: state.flora - item.price,
+                water: state.water + 1
+            }));
+
+            // 2. Bekleyen verileri toplama
+            pendingWaterRef.current += 1;
+            pendingFloraRef.current += item.price;
+
+            // 3. Debounce: Önceki Timer'ı temizle
+            if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+
+            debounceTimerRef.current = setTimeout(async () => {
+                const waterToSync = pendingWaterRef.current;
+                const floraToSync = pendingFloraRef.current;
+                
+                // Zamanlayıcı çalıştığı an ref'leri sıfırla ki yeni tıklamalar birikmeye devam etsin
+                pendingWaterRef.current = 0;
+                pendingFloraRef.current = 0;
+
+                try {
+                    // Firebase'e tek seferde toplu yazma
+                    const userRef = doc(db, 'users', user.uid);
+                    await updateDoc(userRef, {
+                        totalFlora: increment(-floraToSync)
+                    });
+
+                    const waterRef = doc(db, 'users', user.uid, 'inventory', 'water');
+                    const waterDoc = await getDoc(waterRef);
+                    if (waterDoc.exists()) {
+                        await updateDoc(waterRef, { quantity: increment(waterToSync) });
+                    } else {
+                        await setDoc(waterRef, { type: 'water', quantity: waterToSync });
+                    }
+                } catch (error) {
+                    // 4. Hata Kontrolü ve Rollback
+                    useEconomyStore.setState(state => ({
+                        flora: state.flora + floraToSync,
+                        water: state.water - waterToSync
+                    }));
+                    console.error("Su satın alımında hata, state geri alındı:", error);
+                }
+            }, 500);
+
+            return; // Su işlemi biter
+        }
+
+        // ── Tohumlar için (Eski Normal Akış) ──
         if (processingItems[item.id]) return;
 
         if (flora >= item.price) {
-            // Spam Koruması: Butonu pasif yap
             setProcessingItems(prev => ({ ...prev, [item.id]: true }));
 
-            // Optimistic UI: State'i anında güncelleyerek bakiyeyi düşür ve animasyonu anında hissettir
             useEconomyStore.setState(state => {
                 const newFlora = state.flora - item.price;
-                const newWater = item.type === 'water' ? state.water + 1 : state.water;
-                
                 let newOwnedSeeds = state.ownedSeeds;
-                if (item.type !== 'water') {
-                    const existingSeedIndex = state.ownedSeeds.findIndex(s => s.id === item.id);
-                    if (existingSeedIndex >= 0) {
-                        newOwnedSeeds = [...state.ownedSeeds];
-                        newOwnedSeeds[existingSeedIndex] = {
-                            ...newOwnedSeeds[existingSeedIndex],
-                            quantity: newOwnedSeeds[existingSeedIndex].quantity + 1
-                        };
-                    } else {
-                        newOwnedSeeds = [...state.ownedSeeds, { id: item.id, type: item.id, quantity: 1 }];
-                    }
+                const existingSeedIndex = state.ownedSeeds.findIndex(s => s.id === item.id);
+                if (existingSeedIndex >= 0) {
+                    newOwnedSeeds = [...state.ownedSeeds];
+                    newOwnedSeeds[existingSeedIndex] = {
+                        ...newOwnedSeeds[existingSeedIndex],
+                        quantity: newOwnedSeeds[existingSeedIndex].quantity + 1
+                    };
+                } else {
+                    newOwnedSeeds = [...state.ownedSeeds, { id: item.id, type: item.id, quantity: 1 }];
                 }
 
-                return { flora: newFlora, water: newWater, ownedSeeds: newOwnedSeeds };
+                return { flora: newFlora, ownedSeeds: newOwnedSeeds };
             });
 
             try {
                 const success = await buySeedToInventory(user.uid, item.id, item.price, item.type);
-                if (!success) {
-                    throw new Error("Satın alma başarısız");
-                }
+                if (!success) throw new Error("Satın alma başarısız");
                 
-                if (item.type !== 'water') {
-                    Alert.alert("Satın Alım Başarılı! 🛍️", `${item.name} Tohum Çantana eklendi!`);
-                }
+                Alert.alert("Satın Alım Başarılı! 🛍️", `${item.name} Tohum Çantana eklendi!`);
             } catch (error) {
-                // Hata durumunda state'i geri al
                 useEconomyStore.setState(state => {
                     const restoredFlora = state.flora + item.price;
-                    const restoredWater = item.type === 'water' ? state.water - 1 : state.water;
-                    
                     let restoredOwnedSeeds = state.ownedSeeds;
-                    if (item.type !== 'water') {
-                        const existingSeedIndex = state.ownedSeeds.findIndex(s => s.id === item.id);
-                        if (existingSeedIndex >= 0) {
-                            restoredOwnedSeeds = [...state.ownedSeeds];
-                            if (restoredOwnedSeeds[existingSeedIndex].quantity > 1) {
-                                restoredOwnedSeeds[existingSeedIndex] = {
-                                    ...restoredOwnedSeeds[existingSeedIndex],
-                                    quantity: restoredOwnedSeeds[existingSeedIndex].quantity - 1
-                                };
-                            } else {
-                                restoredOwnedSeeds.splice(existingSeedIndex, 1);
-                            }
+                    const existingSeedIndex = state.ownedSeeds.findIndex(s => s.id === item.id);
+                    if (existingSeedIndex >= 0) {
+                        restoredOwnedSeeds = [...state.ownedSeeds];
+                        if (restoredOwnedSeeds[existingSeedIndex].quantity > 1) {
+                            restoredOwnedSeeds[existingSeedIndex] = {
+                                ...restoredOwnedSeeds[existingSeedIndex],
+                                quantity: restoredOwnedSeeds[existingSeedIndex].quantity - 1
+                            };
+                        } else {
+                            restoredOwnedSeeds.splice(existingSeedIndex, 1);
                         }
                     }
-                    return { flora: restoredFlora, water: restoredWater, ownedSeeds: restoredOwnedSeeds };
+                    return { flora: restoredFlora, ownedSeeds: restoredOwnedSeeds };
                 });
                 Alert.alert("Hata", "Satın alma işlemi tamamlanamadı.");
             } finally {
-                // Kısa bir bekleme süresi ile butonu tekrar aktif et (debounce)
-                setTimeout(() => {
-                    setProcessingItems(prev => ({ ...prev, [item.id]: false }));
-                }, 600);
+                setProcessingItems(prev => ({ ...prev, [item.id]: false }));
             }
         } else {
             Alert.alert("Yetersiz Flora", "Bu ürünü almak için daha fazla çalışmalısın.");
@@ -137,14 +181,14 @@ export default function MarketScreen() {
                                 styles.buyButton,
                                 { 
                                     backgroundColor: flora >= item.price ? theme.primary : theme.border,
-                                    opacity: processingItems[item.id] ? 0.6 : 1
+                                    opacity: (item.type !== 'water' && processingItems[item.id]) ? 0.6 : 1
                                 }
                             ]}
                             onPress={() => handleBuy(item)}
-                            disabled={flora < item.price || processingItems[item.id]}
+                            disabled={flora < item.price || (item.type !== 'water' && !!processingItems[item.id])} // Su için engellemeyi kaldırıyoruz (disabled false)
                         >
                             <Store size={20} color="#000" />
-                            <Text style={styles.buyButtonText}>{processingItems[item.id] ? 'Alınıyor...' : 'Al'}</Text>
+                            <Text style={styles.buyButtonText}>{(item.type !== 'water' && processingItems[item.id]) ? 'Alınıyor...' : 'Al'}</Text>
                         </TouchableOpacity>
                     </View>
                 ))}
