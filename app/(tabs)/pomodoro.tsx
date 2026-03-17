@@ -8,7 +8,8 @@ import { AppText } from '@/components/AppText';
 import { useSocialStore } from '@/store/useSocialStore';
 import Svg, { Circle } from 'react-native-svg';
 import { auth, db } from '@/firebaseConfig';
-import { doc, updateDoc, increment, collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, updateDoc, collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { economyService } from '@/services/economyService';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -87,9 +88,10 @@ export default function PomodoroScreen() {
                 const user = auth.currentUser;
                 if (user) {
                     try {
+                        await economyService.addFlora(user.uid, potentialFullReward);
+
                         const userRef = doc(db, 'users', user.uid);
                         await updateDoc(userRef, {
-                            totalFlora: increment(potentialFullReward),
                             totalFocusTime: increment(selectedMinutes)
                         });
 
@@ -150,9 +152,10 @@ export default function PomodoroScreen() {
                         const user = auth.currentUser;
                         if (user && elapsedMinutes > 0) {
                              try {
+                                 await economyService.addFlora(user.uid, elapsedMinutes);
+                                 
                                  const userRef = doc(db, 'users', user.uid);
                                  await updateDoc(userRef, {
-                                     totalFlora: increment(elapsedMinutes),
                                      totalFocusTime: increment(elapsedMinutes)
                                  });
                              } catch (error) {

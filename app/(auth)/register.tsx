@@ -14,11 +14,10 @@ import {
     Animated,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
-import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '@/firebaseConfig';
 import { Ionicons } from '@expo/vector-icons';
 import { signInWithGoogle, getGoogleSignInErrorMessage } from '@/utils/googleSignIn';
+import { registerUser } from '@/services/authService';
 
 // ── Tasarım renk paleti ──
 const COLORS = {
@@ -91,7 +90,6 @@ export default function RegisterScreen() {
     const router = useRouter();
 
     const [username, setUsername] = useState('');
-    const [phone, setPhone] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -124,7 +122,6 @@ export default function RegisterScreen() {
     // ── Kayıt butonu aktif mi ──
     const isRegisterEnabled =
         username.trim().length >= 3 &&
-        phone.trim().length > 0 &&
         isValidEmail(email.trim()) &&
         allPasswordRulesMet &&
         passwordsMatch &&
@@ -210,10 +207,6 @@ export default function RegisterScreen() {
             newErrors.username = 'Sadece harf, rakam, nokta ve alt çizgi kullanılabilir.';
         }
 
-        if (!phone.trim()) {
-            newErrors.phone = 'Telefon numarası boş bırakılamaz.';
-        }
-
         if (!email.trim()) {
             newErrors.email = 'E-posta alanı boş bırakılamaz.';
         } else if (!isValidEmail(email.trim())) {
@@ -255,22 +248,7 @@ export default function RegisterScreen() {
 
         setLoading(true);
         try {
-            const userCredential = await createUserWithEmailAndPassword(
-                auth,
-                email.trim(),
-                password
-            );
-
-            // Kullanıcı bilgilerini Firestore'a kaydet
-            await setDoc(doc(db, 'users', userCredential.user.uid), {
-                uid: userCredential.user.uid,
-                username: username.trim().toLowerCase(),
-                phone: phone.trim(),
-                email: email.trim().toLowerCase(),
-                totalFlora: 100,
-                totalFocusTime: 0,
-                createdAt: serverTimestamp(),
-            });
+            await registerUser(email.trim(), password, username.trim());
 
             // Başarılı kayıt → AuthContext otomatik olarak yönlendirir
         } catch (error: any) {
@@ -462,11 +440,6 @@ export default function RegisterScreen() {
 
                     {renderInput('Kullanıcı Adı:', username, setUsername, 'username', {
                         placeholder: 'kullanici_adi',
-                    })}
-
-                    {renderInput('Telefon Numarası:', phone, setPhone, 'phone', {
-                        placeholder: '+90 5XX XXX XX XX',
-                        keyboardType: 'phone-pad',
                     })}
 
                     {renderInput('E-posta:', email, setEmail, 'email', {

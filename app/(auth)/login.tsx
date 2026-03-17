@@ -14,12 +14,13 @@ import {
     Modal,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
+import { sendPasswordResetEmail } from 'firebase/auth';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { auth, db } from '@/firebaseConfig';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { signInWithGoogle, getGoogleSignInErrorMessage } from '@/utils/googleSignIn';
+import { loginUser } from '@/services/authService';
 
 // ── Tasarım renk paleti ──
 const COLORS = {
@@ -79,7 +80,7 @@ export default function LoginScreen() {
             }
 
             // Artık gerçek e-posta (loginEmail) ile giriş yapabiliriz
-            await signInWithEmailAndPassword(auth, loginEmail, password);
+            await loginUser(loginEmail, password);
 
             // "Oturumum açık kalsın" durumunu kaydet
             if (rememberMe) {

@@ -25,6 +25,45 @@ export const PLANT_LEVELS: Record<string, number[]> = {
 };
 
 export const economyService = {
+
+  /**
+   * Pomodoro bitiminde veya floranın kazanıldığı diğer durumlarda flora miktarını artır.
+   */
+  addFlora: async (uid: string, amount: number): Promise<boolean> => {
+    try {
+      const userRef = doc(db, 'users', uid);
+      await updateDoc(userRef, {
+        totalFlora: increment(amount)
+      });
+      console.log(`[economyService] User ${uid} gained ${amount} Flora.`);
+      return true;
+    } catch (e: any) {
+      console.error('[economyService] addFlora error:', e);
+      return false;
+    }
+  },
+
+  /**
+   * Marketten su alma işlemi. Flora miktarını düşürüp Su miktarını artıran bu işlemi tek bir updateDoc ile yap.
+   */
+  buyWater: async (uid: string, floraCost: number, waterAmount: number): Promise<boolean> => {
+    try {
+      const userRef = doc(db, 'users', uid);
+      
+      // Tek seferde flora azalt, water arttır (Eski inventory sistemi yerine users dokümanındaki totalWater)
+      await updateDoc(userRef, {
+        totalFlora: increment(-Math.abs(floraCost)),
+        totalWater: increment(waterAmount)
+      });
+      
+      console.log(`[economyService] User ${uid} bought ${waterAmount} water for ${floraCost} Flora.`);
+      return true;
+    } catch (e: any) {
+      console.error('[economyService] buyWater error:', e);
+      return false;
+    }
+  },
+
   /**
    * Marketten ürün (tohum veya su) satın alma işlemi.
    */
@@ -57,7 +96,7 @@ export const economyService = {
       return true;
     } catch (e: any) {
       console.error('[economyService] buyItem error:', e);
-      return false; // UI'a yetersiz bakiye vb uyarı için false dönüyoruz
+      return false; 
     }
   },
 

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, Switch, TouchableOpacity, ScrollView, Alert, Share, TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import { auth, db } from '@/firebaseConfig';
-import { signOut, sendPasswordResetEmail } from 'firebase/auth';
+import { sendPasswordResetEmail } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -10,6 +10,7 @@ import { useThemeContext, ThemeType } from '@/context/ThemeContext';
 import { useSocialStore } from '@/store/useSocialStore';
 import { AppText } from '@/components/AppText';
 import { ChevronLeft, ChevronDown, ChevronUp, Info, Share2, LogOut, ShieldAlert, Ban, Type, Palette } from 'lucide-react-native';
+import { logoutUser } from '@/services/authService';
 
 // Theme options for the accordion
 const THEME_OPTIONS: { key: ThemeType; label: string; bgColor: string; accentColor: string }[] = [
@@ -63,7 +64,7 @@ export default function SettingsScreen() {
                     style: "destructive",
                     onPress: async () => {
                         try {
-                            await signOut(auth);
+                            await logoutUser();
                             // Yönlendirme AuthContext tarafından otomatik yapılacak
                         } catch (error) {
                             Alert.alert('Hata', 'Çıkış yapılırken bir hata oluştu.');

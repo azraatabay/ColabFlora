@@ -8,6 +8,7 @@ import { useEconomyStore } from '@/store/useEconomyStore';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { auth, db } from '@/firebaseConfig';
 import { doc, updateDoc, setDoc, getDoc, increment } from 'firebase/firestore';
+import { economyService } from '@/services/economyService';
 
 const SHOP_ITEMS = [
     { id: 'water', name: 'Can Suyu', price: 5, icon: Droplets, type: 'water', isImage: false },
@@ -71,19 +72,7 @@ export default function MarketScreen() {
                 pendingFloraRef.current = 0;
 
                 try {
-                    // Firebase'e tek seferde toplu yazma
-                    const userRef = doc(db, 'users', user.uid);
-                    await updateDoc(userRef, {
-                        totalFlora: increment(-floraToSync)
-                    });
-
-                    const waterRef = doc(db, 'users', user.uid, 'inventory', 'water');
-                    const waterDoc = await getDoc(waterRef);
-                    if (waterDoc.exists()) {
-                        await updateDoc(waterRef, { quantity: increment(waterToSync) });
-                    } else {
-                        await setDoc(waterRef, { type: 'water', quantity: waterToSync });
-                    }
+                    await economyService.buyWater(user.uid, floraToSync, waterToSync);
                 } catch (error) {
                     // 4. Hata Kontrolü ve Rollback
                     useEconomyStore.setState(state => ({
