@@ -5,21 +5,11 @@ import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useRouter } from 'expo-router';
 import { useSocialStore } from '@/store/useSocialStore';
-import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, where, updateDoc, doc, arrayUnion } from 'firebase/firestore';
+import { collection, onSnapshot, query, addDoc, serverTimestamp, where, updateDoc, doc, arrayUnion } from 'firebase/firestore';
 import { db, auth } from '@/firebaseConfig';
 
 const RoomCard = React.memo(({ item, theme, onPress }: any) => {
-    const [memberCount, setMemberCount] = useState(0);
-
-    useEffect(() => {
-        const membersRef = collection(db, 'rooms', item.id, 'members');
-        const unsub = onSnapshot(membersRef, (snap) => {
-            setMemberCount(snap.size);
-        }, (error) => {
-            console.error("RoomCard members listener error:", error);
-        });
-        return () => unsub();
-    }, [item.id]);
+    const memberCount = item.members?.length || 0;
 
     return (
         <TouchableOpacity
@@ -70,7 +60,7 @@ export default function GroupsScreen() {
 
         const q = query(
             collection(db, 'rooms'),
-            orderBy('createdAt', 'desc')
+            where('members', 'array-contains', auth.currentUser.uid)
         );
         
         const unsubscribe = onSnapshot(q, (snapshot) => {

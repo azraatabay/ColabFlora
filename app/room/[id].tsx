@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useSocialStore, RoomUser, SharedPlant } from '@/store/useSocialStore';
-import { doc, collection, onSnapshot, addDoc, updateDoc, increment, serverTimestamp, setDoc, deleteDoc, query, orderBy, where, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { doc, collection, onSnapshot, addDoc, updateDoc, increment, serverTimestamp, setDoc, deleteDoc, query, orderBy, where, arrayUnion } from 'firebase/firestore';
 import { db, auth } from '@/firebaseConfig';
 import { useEconomyStore } from '@/store/useEconomyStore';
 import { AppText } from '@/components/AppText';
@@ -224,12 +224,10 @@ export default function RoomDetailScreen() {
                 if (!isJoined) return;
                 try {
                     useSocialStore.setState({ activeRoomId: null });
+                    // Only remove the presence doc from the subcollection.
+                    // Do NOT remove uid from room's members array — that tracks
+                    // permanent membership, not active presence.
                     await deleteDoc(doc(membersRef, currentUid));
-                    
-                    // Remove uid from room's members array
-                    await updateDoc(doc(db, 'rooms', roomId), {
-                        members: arrayRemove(currentUid)
-                    });
                 } catch(e) { console.error("Error leaving:", e); }
             };
             leaveRoom();
