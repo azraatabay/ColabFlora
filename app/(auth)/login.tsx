@@ -92,7 +92,12 @@ export default function LoginScreen() {
             // Auth state değişikliğini AuthContext yakalar → otomatik yönlendirme
         } catch (error: any) {
             let message = 'Giriş yapılırken bir hata oluştu.';
-            if (error.code === 'auth/user-not-found') {
+            if (error.code === 'auth/email-not-verified' || error.code === 'auth/not-verified') {
+                message = 'E-posta adresiniz henüz doğrulanmamış. Gelen kutunuzu (ve spam klasörünü) kontrol edin.';
+                Alert.alert('Doğrulama Gerekli', message, [
+                    { text: 'Tamam', onPress: () => router.push({ pathname: '/(auth)/verify', params: { email: email.trim() } }) }
+                ]);
+            } else if (error.code === 'auth/user-not-found') {
                 message = 'Bu e-posta adresine kayıtlı bir hesap bulunamadı.';
             } else if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
                 message = 'E-posta veya şifre hatalı.';

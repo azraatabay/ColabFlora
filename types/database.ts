@@ -4,8 +4,11 @@ export interface User {
   uid: string;
   username: string;
   email: string; // Ekledik cunku Firestore'a da yazilacak
+  phone?: string; // Telefon numarası (opsiyonel)
   totalFlora: number;
   totalWater: number;
+  birthDate?: string; // YYYY-MM-DD formatında doğum tarihi
+  isVerified: boolean; // Özel 6 haneli kod ile doğrulama durumu
   createdAt: Timestamp;
 }
 

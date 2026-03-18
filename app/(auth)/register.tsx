@@ -42,6 +42,7 @@ const COLORS = {
 
 // ── Validasyon helpers ──
 const isValidEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const isValidPhone = (phone: string) => /^\+?[0-9]{10,15}$/.test(phone.replace(/[\s\-()]/g, ''));
 
 // ── Şifre kuralları ──
 const PASSWORD_RULES = [
@@ -93,6 +94,10 @@ export default function RegisterScreen() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
+    const [day, setDay] = useState('');
+    const [month, setMonth] = useState('');
+    const [year, setYear] = useState('');
+    const [phone, setPhone] = useState('');
     const [acceptTerms, setAcceptTerms] = useState(false);
     const [loading, setLoading] = useState(false);
     const [googleLoading, setGoogleLoading] = useState(false);
@@ -195,6 +200,23 @@ export default function RegisterScreen() {
         setTimeout(() => passwordInputRef.current?.focus(), 250);
     };
 
+    // ── Doğum tarihi formatlama ──
+    const getFormattedBirthDate = (): string | undefined => {
+        if (!day && !month && !year) return undefined;
+        const d = parseInt(day, 10);
+        const m = parseInt(month, 10);
+        const y = parseInt(year, 10);
+        const date = new Date(y, m - 1, d);
+        if (
+            date.getFullYear() === y &&
+            date.getMonth() === m - 1 &&
+            date.getDate() === d
+        ) {
+            return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+        return undefined;
+    };
+
     // ── Validasyon ──
     const validate = (): boolean => {
         const newErrors: { [key: string]: string } = {};
@@ -225,6 +247,21 @@ export default function RegisterScreen() {
             newErrors.confirmPassword = 'Şifreler uyuşmuyor.';
         }
 
+        // Doğum tarihi girilmişse geçerli olmalı (isteğe bağlı alan)
+        if (day || month || year) {
+            const formatted = getFormattedBirthDate();
+            if (!formatted) {
+                newErrors.birthDate = 'Geçerli bir doğum tarihi girin (Örn: 15 / 06 / 1998).';
+            }
+        }
+
+        // Telefon numarası girilmişse formatını kontrol et
+        if (phone.trim()) {
+            if (!isValidPhone(phone.trim())) {
+                newErrors.phone = 'Geçersiz telefon numarası formatı (Örn: +905551234567).';
+            }
+        }
+
         if (!acceptTerms) {
             newErrors.terms = 'Şartları ve Koşulları kabul etmelisiniz.';
         }
@@ -242,15 +279,27 @@ export default function RegisterScreen() {
             return;
         }
 
+        // Telefon numarası girilmişse format kontrolü
+        if (phone.trim() && !isValidPhone(phone.trim())) {
+            Alert.alert('Geçersiz Telefon Numarası', 'Lütfen geçerli bir telefon numarası girin (Örn: +905551234567).');
+            return;
+        }
+
         if (!validate()) return;
         
         console.log('Validasyon geçildi, Firebase\'e gidiliyor:', email);
 
         setLoading(true);
         try {
-            await registerUser(email.trim(), password, username.trim());
+            const birthDate = getFormattedBirthDate();
+            const phoneValue = phone.trim() || undefined;
+            await registerUser(email.trim(), password, username.trim(), birthDate, phoneValue);
 
-            // Başarılı kayıt → AuthContext otomatik olarak yönlendirir
+            // Başarılı kayıt — Doğrulama sayfasına yönlendir
+            router.push({
+                pathname: '/(auth)/verify',
+                params: { email: email.trim() }
+            });
         } catch (error: any) {
             console.error('Kayıt Hatası: ', error);
             let message = 'Kayıt sırasında bir hata oluştu.';
@@ -263,6 +312,8 @@ export default function RegisterScreen() {
                 message = 'Şifre çok zayıf.';
             } else if (error.code === 'auth/operation-not-allowed') {
                 message = 'E-posta/şifre girişi aktif değil.';
+            } else if (error.code === 'permission-denied' || error.message?.includes('Missing or insufficient permissions')) {
+                message = 'Veritabanı izin hatası. Lütfen Firestore güvenlik kurallarınızı kontrol edin.';
             }
 
             Alert.alert('Kayıt Hatası', message);
@@ -448,6 +499,11 @@ export default function RegisterScreen() {
                         textContentType: 'emailAddress',
                     })}
 
+                    {renderInput('Telefon Numarası: (İsteğe bağlı)', phone, setPhone, 'phone', {
+                        placeholder: '+905551234567',
+                        keyboardType: 'phone-pad',
+                    })}
+
                     {/* ── Şifre alanı (özel) ── */}
                     <View style={styles.inputGroup}>
                         <Text style={styles.inputLabel}>Şifre:</Text>
@@ -567,6 +623,69 @@ export default function RegisterScreen() {
                                 </Text>
                             </View>
                         )}
+                    </View>
+
+                    {/* ── Doğum Tarihi alanı ── */}
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.inputLabel}>Doğum Tarihi: (İsteğe bağlı)</Text>
+                        <View style={styles.birthDateRow}>
+                            <View style={[
+                                styles.birthDateInput,
+                                errors.birthDate ? styles.inputError : null,
+                            ]}>
+                                <TextInput
+                                    style={styles.input}
+                                    value={day}
+                                    onChangeText={(t) => {
+                                        setDay(t.replace(/[^0-9]/g, '').slice(0, 2));
+                                        if (errors.birthDate) setErrors((p) => { const c = { ...p }; delete c.birthDate; return c; });
+                                    }}
+                                    placeholder="GG"
+                                    placeholderTextColor={COLORS.placeholder}
+                                    keyboardType="numeric"
+                                    maxLength={2}
+                                />
+                            </View>
+                            <Text style={styles.birthDateSep}>/</Text>
+                            <View style={[
+                                styles.birthDateInput,
+                                errors.birthDate ? styles.inputError : null,
+                            ]}>
+                                <TextInput
+                                    style={styles.input}
+                                    value={month}
+                                    onChangeText={(t) => {
+                                        setMonth(t.replace(/[^0-9]/g, '').slice(0, 2));
+                                        if (errors.birthDate) setErrors((p) => { const c = { ...p }; delete c.birthDate; return c; });
+                                    }}
+                                    placeholder="AA"
+                                    placeholderTextColor={COLORS.placeholder}
+                                    keyboardType="numeric"
+                                    maxLength={2}
+                                />
+                            </View>
+                            <Text style={styles.birthDateSep}>/</Text>
+                            <View style={[
+                                styles.birthDateInputYear,
+                                errors.birthDate ? styles.inputError : null,
+                            ]}>
+                                <TextInput
+                                    style={styles.input}
+                                    value={year}
+                                    onChangeText={(t) => {
+                                        setYear(t.replace(/[^0-9]/g, '').slice(0, 4));
+                                        if (errors.birthDate) setErrors((p) => { const c = { ...p }; delete c.birthDate; return c; });
+                                    }}
+                                    placeholder="YYYY"
+                                    placeholderTextColor={COLORS.placeholder}
+                                    keyboardType="numeric"
+                                    maxLength={4}
+                                />
+                            </View>
+                        </View>
+                        {errors.birthDate ? (
+                            <Text style={styles.errorText}>{errors.birthDate}</Text>
+                        ) : null}
                     </View>
 
                     {/* Şartlar ve Koşullar */}
@@ -845,6 +964,32 @@ const styles = StyleSheet.create({
     matchText: {
         fontSize: 12,
         fontWeight: '600',
+    },
+
+    // ── Doğum Tarihi ──
+    birthDateRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    birthDateInput: {
+        flex: 1,
+        backgroundColor: COLORS.inputBg,
+        borderRadius: 12,
+        borderWidth: 2,
+        borderColor: 'transparent',
+    },
+    birthDateInputYear: {
+        flex: 2,
+        backgroundColor: COLORS.inputBg,
+        borderRadius: 12,
+        borderWidth: 2,
+        borderColor: 'transparent',
+    },
+    birthDateSep: {
+        fontSize: 20,
+        fontWeight: '700',
+        color: COLORS.textDark,
     },
 
     // ── Checkbox ──
