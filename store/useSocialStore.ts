@@ -1,5 +1,17 @@
 import { create } from 'zustand';
 import { useEconomyStore } from './useEconomyStore';
+import { auth, db } from '../firebaseConfig';
+import { 
+    doc, 
+    updateDoc, 
+    onSnapshot, 
+    collection, 
+    query, 
+    where, 
+    getDoc,
+    Unsubscribe
+} from 'firebase/firestore';
+import { socialService } from '../services/socialService';
 
 export interface Task {
     id: string;
@@ -23,8 +35,6 @@ export interface RoomUser {
     privacyGoalsVisible?: boolean;
 }
 
-import { auth, db } from '../firebaseConfig';
-import { doc, updateDoc } from 'firebase/firestore';
 // --- Shared Garden types ---
 export interface WaterContribution {
     userId: string;
@@ -59,7 +69,7 @@ export interface DirectMessage {
     id: string;
     senderId: string;
     text: string;
-    timestamp: number;
+    timestamp: any;
 }
 
 export interface FeedPost {
@@ -78,20 +88,27 @@ export interface FeedPost {
 interface SocialState {
     tasks: Task[];
     friends: Friend[];
-    blockedUsers: Friend[];
+    blockedUsers: string[]; // UID list
     feedPosts: FeedPost[];
     groupMessages: Record<string, DirectMessage[]>;
     rooms: Room[];
     privacyGoalsVisible: boolean;
+    isLoading: boolean;
+    isRequesting: boolean; // Arkadaşlık isteği gönderilirken loading state
+
+    // Listeners
+    socialSubscriptions: Unsubscribe[];
+    initSocialListeners: () => void;
+    cleanupListeners: () => void;
 
     addTask: (date: string, title: string) => void;
     toggleTask: (id: string, completed?: boolean) => void;
     removeTask: (id: string) => void;
 
-    addFriend: (name: string) => void;
-    removeFriend: (id: string) => void;
-    blockUser: (user: Friend) => void;
-    unblockUser: (id: string) => void;
+    removeFriend: (friendshipId: string) => Promise<void>;
+    sendFriendRequest: (targetUid: string) => Promise<boolean>;
+    blockUser: (targetUid: string) => Promise<void>;
+    unblockUser: (targetUid: string) => Promise<void>;
 
     togglePrivacy: () => void;
     createRoom: (room: Omit<Room, 'id' | 'activeUsers' | 'users' | 'totalWater' | 'sharedPlants'>) => void;
@@ -113,7 +130,6 @@ interface SocialState {
 
 const getTodayString = () => new Date().toISOString().split('T')[0];
 
-// Growth stage calculator (same as personal garden)
 function calculateGrowthStage(waterAmount: number): number {
     if (waterAmount >= 230) return 6;
     if (waterAmount >= 150) return 5;
@@ -127,75 +143,67 @@ export const useSocialStore = create<SocialState>((set, get) => ({
     activeRoomId: null,
     setActiveRoomId: (id) => set({ activeRoomId: id }),
     privacyGoalsVisible: true,
-    tasks: [
-        { id: '1', title: 'Matematik testi çöz', completed: false, date: getTodayString() },
-        { id: '2', title: 'React Native Projesine başla', completed: true, date: getTodayString() },
-    ],
-    friends: [
-        { id: 'f1', name: 'Ayşe' },
-        { id: 'f2', name: 'Ali' },
-        { id: 'f3', name: 'Zeynep' }
-    ],
+    isLoading: false,
+    isRequesting: false,
+    tasks: [],
+    friends: [],
     blockedUsers: [],
-    groupMessages: {
-        '1': [
-            { id: 'm1', senderId: 'u1', text: 'Bugün kimler kütüphaneye gidiyor?', timestamp: Date.now() - 5000000 },
-            { id: 'm2', senderId: 'u2', text: 'Ben evde çalışacağım, deneme çözeceğim.', timestamp: Date.now() - 3000000 },
-        ]
+    groupMessages: {},
+    feedPosts: [],
+    rooms: [],
+    socialSubscriptions: [],
+
+    initSocialListeners: () => {
+        if (!auth.currentUser) return;
+        const uid = auth.currentUser.uid;
+
+        get().cleanupListeners();
+
+        // 1. Listen to Friends
+        const friendsQuery = query(
+            collection(db, 'friendships'),
+            where('users', 'array-contains', uid),
+            where('status', '==', 'accepted')
+        );
+
+        const unsubFriends = onSnapshot(friendsQuery, async (snapshot) => {
+            const friendProfiles: Friend[] = [];
+            for (const docSnap of snapshot.docs) {
+                const data = docSnap.data();
+                const friendUid = data.users.find((id: string) => id !== uid);
+                
+                // Fetch basic user profile for the friend
+                const userDoc = await getDoc(doc(db, 'users', friendUid));
+                if (userDoc.exists()) {
+                    friendProfiles.push({
+                        id: docSnap.id, // Friendship ID
+                        name: userDoc.data().username || 'Kullanıcı',
+                        avatarUrl: userDoc.data().profileImageUrl
+                    });
+                }
+            }
+            set({ friends: friendProfiles });
+        });
+
+        // 2. Listen to User's Blocked List
+        const unsubUser = onSnapshot(doc(db, 'users', uid), (docSnap) => {
+            if (docSnap.exists()) {
+                set({ blockedUsers: docSnap.data().blockedUsers || [] });
+            }
+        });
+
+        set({ socialSubscriptions: [unsubFriends, unsubUser] });
     },
-    feedPosts: [
-        { id: 'p1', userId: 'f1', userName: 'Ayşe', content: 'Bugün ColabFlora ile 5 saat odaklanma eşiğini geçtim!', likes: 12, isLiked: false, comments: ['Harikasın!'], timestamp: Date.now() - 3600000, template: 'focus' },
-        { id: 'p2', userId: 'f2', userName: 'Ali', content: 'Ortak bahçeye 50 damla su ekledim, kurumasın :)', likes: 5, isLiked: true, comments: [], timestamp: Date.now() - 7200000, template: 'water' },
-    ],
-    rooms: [
-        {
-            id: '1', name: 'YKS 2026 Tayfa', activeUsers: 14, isPrivate: false, theme: '📚', description: 'Günde en az 3 pomodoro!', totalWater: 420,
-            users: [
-                { id: 'u1', name: 'Ahmet', workMinutes: 150, tasks: [
-                    { id: 't1', title: 'Fizik Çöz', completed: false, date: getTodayString() },
-                    { id: 't2', title: '5 sayfa kitap oku', completed: true, date: getTodayString() },
-                    { id: 't3', title: '2 saat matematik çalış', completed: false, date: getTodayString() },
-                ] },
-                { id: 'u2', name: 'Ayşe', workMinutes: 300, tasks: [] }
-            ],
-            sharedPlants: [
-                {
-                    id: 'sp1', type: 'rose', plantedBy: 'u1', plantedByName: 'Ahmet',
-                    waterAmount: 95, growthStage: 4,
-                    waterContributions: [
-                        { userId: 'u1', userName: 'Ahmet', amount: 55 },
-                        { userId: 'u2', userName: 'Ayşe', amount: 40 },
-                    ]
-                },
-                {
-                    id: 'sp2', type: 'tulip', plantedBy: 'u2', plantedByName: 'Ayşe',
-                    waterAmount: 25, growthStage: 2,
-                    waterContributions: [
-                        { userId: 'u2', userName: 'Ayşe', amount: 20 },
-                        { userId: 'u1', userName: 'Ahmet', amount: 5 },
-                    ]
-                },
-            ]
-        },
-        {
-            id: '2', name: 'Yazılımcılar Odak', activeUsers: 8, isPrivate: false, theme: '💻', description: 'Sessiz çalışma.', totalWater: 150,
-            users: [
-                { id: 'u3', name: 'Ali', workMinutes: 45, tasks: [] }
-            ],
-            sharedPlants: []
-        },
-        {
-            id: '3', name: 'Gizli Grup', activeUsers: 5, isPrivate: true, pin: '1234', theme: '🌸', description: 'Sadece davetiyeli.', totalWater: 50,
-            users: [],
-            sharedPlants: []
-        },
-    ],
+
+    cleanupListeners: () => {
+        get().socialSubscriptions.forEach(unsub => unsub());
+        set({ socialSubscriptions: [] });
+    },
 
     togglePrivacy: () => {
         set((state) => {
             const newValue = !state.privacyGoalsVisible;
             if (state.activeRoomId && auth.currentUser) {
-                // If the user is currently in a room, update their member doc in Firestore
                 const memberRef = doc(db, 'rooms', state.activeRoomId, 'members', auth.currentUser.uid);
                 updateDoc(memberRef, { privacyGoalsVisible: newValue }).catch(e => console.error("Error updating privacy visibility in Firestore", e));
             }
@@ -220,14 +228,35 @@ export const useSocialStore = create<SocialState>((set, get) => ({
         set((state) => ({
             tasks: state.tasks.filter((t) => t.id !== id),
         })),
-    addFriend: (name) =>
-        set((state) => ({
-            friends: [...state.friends, { id: Math.random().toString(), name }],
-        })),
-    removeFriend: (id) =>
-        set((state) => ({
-            friends: state.friends.filter((f) => f.id !== id),
-        })),
+
+    sendFriendRequest: async (targetUid) => {
+        set({ isRequesting: true });
+        try {
+            await socialService.sendFriendRequest(targetUid);
+            set({ isRequesting: false });
+            return true;
+        } catch (error) {
+            set({ isRequesting: false });
+            return false;
+        }
+    },
+
+    removeFriend: async (friendshipId) => {
+        await socialService.removeFriend(friendshipId);
+    },
+
+    blockUser: async (targetUid) => {
+        await socialService.blockUser(targetUid);
+    },
+
+    unblockUser: async (targetUid) => {
+        if (!auth.currentUser) return;
+        const currentUid = auth.currentUser.uid;
+        const currentBlocks = get().blockedUsers.filter(id => id !== targetUid);
+        await updateDoc(doc(db, 'users', currentUid), {
+            blockedUsers: currentBlocks
+        });
+    },
 
     createRoom: (roomData) =>
         set((state) => ({
@@ -255,13 +284,11 @@ export const useSocialStore = create<SocialState>((set, get) => ({
         rooms: state.rooms.map(r => r.id === roomId ? { ...r, totalWater: r.totalWater + amount } : r)
     })),
 
-    // Plant a seed from user's inventory into the shared garden
     plantInSharedGarden: (roomId, seedId) => {
         const economyStore = useEconomyStore.getState();
         const seed = economyStore.ownedSeeds.find(s => s.id === seedId);
         if (!seed) return false;
 
-        // Remove seed from inventory (without planting in personal garden)
         useEconomyStore.setState((es) => ({
             ownedSeeds: es.ownedSeeds.filter(s => s.id !== seedId),
         }));
@@ -284,7 +311,6 @@ export const useSocialStore = create<SocialState>((set, get) => ({
         return true;
     },
 
-    // Water a specific plant in the shared garden
     waterSharedPlant: (roomId, plantId, amount) => {
         const economyStore = useEconomyStore.getState();
         if (economyStore.water < amount) return false;
@@ -294,7 +320,6 @@ export const useSocialStore = create<SocialState>((set, get) => ({
         const plant = room.sharedPlants.find(p => p.id === plantId);
         if (!plant || plant.growthStage >= 6) return false;
 
-        // Deduct water
         useEconomyStore.setState((es) => ({ water: es.water - amount }));
 
         const newWaterAmount = plant.waterAmount + amount;
@@ -309,7 +334,6 @@ export const useSocialStore = create<SocialState>((set, get) => ({
                     totalWater: r.totalWater + amount,
                     sharedPlants: r.sharedPlants.map(p => {
                         if (p.id !== plantId) return p;
-                        // Update water contributions
                         const existingContrib = p.waterContributions.find(c => c.userId === 'me');
                         const newContributions = existingContrib
                             ? p.waterContributions.map(c => c.userId === 'me' ? { ...c, amount: c.amount + amount } : c)
@@ -325,7 +349,6 @@ export const useSocialStore = create<SocialState>((set, get) => ({
             })
         }));
 
-        // Reward: If plant just reached stage 6
         if (!wasFullyGrown && newStage >= 6) {
             useEconomyStore.getState().addFlora(20);
         }
@@ -353,15 +376,6 @@ export const useSocialStore = create<SocialState>((set, get) => ({
         feedPosts: state.feedPosts.map(p =>
             p.id === postId ? { ...p, comments: [...p.comments, comment] } : p
         )
-    })),
-
-    blockUser: (user) => set((state) => ({
-        blockedUsers: [...state.blockedUsers, user],
-        friends: state.friends.filter(f => f.id !== user.id)
-    })),
-
-    unblockUser: (id) => set((state) => ({
-        blockedUsers: state.blockedUsers.filter(u => u.id !== id)
     })),
 
     sendMessageToRoom: (roomId, text) => set((state) => {

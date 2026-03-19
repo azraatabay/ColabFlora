@@ -101,33 +101,45 @@ export default function CalendarScreen() {
   const [tasks, setTasks] = useState<any[]>([]);
 
   useEffect(() => {
-    // Check if the auth instance is fully initialized or current user is logged in
-    // Realistically wait for auth state change would be more robust, 
-    // but focusing on immediate presence
+    let unsubscribeSnapshot: (() => void) | null = null;
+
     const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+      // Önceki aboneliği temizle
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = null;
+      }
+
       if (!user) {
         setTasks([]);
         return;
       }
 
+      // Sadece kullanıcı login olduktan sonra sorguyu başlat
       const q = query(
         collection(db, 'users', user.uid, 'todos')
       );
 
-      const unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+      unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
         const tasksData = snapshot.docs.map(docSnap => ({
           id: docSnap.id,
           ...docSnap.data()
         }));
         setTasks(tasksData);
       }, (error) => {
-        console.error("Error fetching tasks: ", error);
+        // Yetki hatası durumunda dondurmak yerine sessizce logla veya kullanıcıya bildir
+        if (error.code === 'permission-denied') {
+          console.warn("Firestore: Permission Denied for todos. Auth state might be transitioning.");
+        } else {
+          console.error("Error fetching tasks: ", error);
+        }
       });
-
-      return () => unsubscribeSnapshot();
     });
 
-    return () => unsubscribeAuth();
+    return () => {
+      unsubscribeAuth();
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
+    };
   }, []);
 
   const toggleTask = async (id: string, currentCompleted: boolean) => {

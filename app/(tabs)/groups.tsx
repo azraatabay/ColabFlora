@@ -56,15 +56,23 @@ export default function GroupsScreen() {
     const [rooms, setRooms] = useState<any[]>([]);
 
     useEffect(() => {
+        let unsubscribeRooms: (() => void) | null = null;
+
         // Auth state listener to ensure we have a user before starting room listener
         const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+            // Önceki oda dinleyicisini temizle
+            if (unsubscribeRooms) {
+                unsubscribeRooms();
+                unsubscribeRooms = null;
+            }
+
             if (user) {
                 const q = query(
                     collection(db, 'rooms'),
                     orderBy('createdAt', 'desc')
                 );
                 
-                const unsubscribeRooms = onSnapshot(q, (snapshot) => {
+                unsubscribeRooms = onSnapshot(q, (snapshot) => {
                     const roomsData = snapshot.docs.map(doc => ({
                         id: doc.id,
                         ...doc.data()
@@ -78,15 +86,16 @@ export default function GroupsScreen() {
                         console.error("Detailed Firestore Error:", JSON.stringify(error, null, 2));
                     }
                 });
-
-                return () => unsubscribeRooms();
             } else {
                 setRooms([]);
                 console.log("GroupsScreen: No authenticated user, clearing rooms list.");
             }
         });
 
-        return () => unsubscribeAuth();
+        return () => {
+            unsubscribeAuth();
+            if (unsubscribeRooms) unsubscribeRooms();
+        };
     }, []);
 
     // Create Room State

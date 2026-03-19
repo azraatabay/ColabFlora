@@ -157,9 +157,10 @@ export default function RoomDetailScreen() {
     const [groupMessages, setGroupMessages] = useState<any[]>([]);
 
     useEffect(() => {
-        if (!id) return;
+        if (!id || !auth.currentUser) return;
 
         const roomId = id as string;
+        const uid = auth.currentUser.uid;
 
         // 1. Room Data
         const roomRef = doc(db, 'rooms', roomId);
@@ -167,20 +168,26 @@ export default function RoomDetailScreen() {
             if (docSnap.exists()) {
                 setRoom({ id: docSnap.id, ...docSnap.data() });
             }
-        }, (error) => console.error("Room listener error:", error));
+        }, (error) => {
+            if (error.code === 'permission-denied') {
+                console.warn("Firestore: Permission Denied for room data. Auth state might be transitioning.");
+            } else {
+                console.error("Room listener error:", error);
+            }
+        });
 
         // 2. Members & Their Real-time Tasks
         const membersRef = collection(db, 'rooms', roomId, 'members');
         const unsubMembers = onSnapshot(membersRef, (snapshot) => {
             const m = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-            
-            // We got the members. Now listen to each member's today tasks.
-            // But for simplicity in UI, since we can't easily put dynamic multiple listeners inside an onSnapshot callback
-            // without managing an array of listeners, we'll fetch their tasks and attach to state.
-            // Note: For full real-time tasks without infinite loops, we can use a separate useEffect to watch `m.map(x=>x.id)`
-            // We pass the raw member data first. The next useEffect will enhance it with tasks.
             setMembers(m);
-        }, (error) => console.error("Members listener error:", error));
+        }, (error) => {
+            if (error.code === 'permission-denied') {
+                console.warn("Firestore: Permission Denied for room members.");
+            } else {
+                console.error("Members listener error:", error);
+            }
+        });
 
         // 3. Messages
         const messagesRef = collection(db, 'rooms', roomId, 'messages');
@@ -188,16 +195,23 @@ export default function RoomDetailScreen() {
         const unsubMessages = onSnapshot(qMessages, (snapshot) => {
             const msgs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
             setGroupMessages(msgs);
-        }, (error) => console.error("Messages listener error:", error));
+        }, (error) => {
+            if (error.code === 'permission-denied') {
+                console.warn("Firestore: Permission Denied for room messages.");
+            } else {
+                console.error("Messages listener error:", error);
+            }
+        });
 
         // Join room
         let isJoined = false;
         const joinRoom = async () => {
             try {
+                if (!auth.currentUser) return;
                 const privacyVisible = useSocialStore.getState().privacyGoalsVisible;
-                const myMemberRef = doc(membersRef, currentUid);
+                const myMemberRef = doc(membersRef, auth.currentUser.uid);
                 await setDoc(myMemberRef, {
-                    name: currentName,
+                    name: auth.currentUser.displayName || 'Kullanıcı',
                     workMinutes: 0,
                     tasks: useSocialStore.getState().tasks || [],
                     isFocusing: false,
@@ -207,12 +221,14 @@ export default function RoomDetailScreen() {
 
                 // Add uid to room's members array
                 await updateDoc(doc(db, 'rooms', roomId), {
-                    members: arrayUnion(currentUid)
+                    members: arrayUnion(auth.currentUser.uid)
                 });
 
                 isJoined = true;
                 useSocialStore.setState({ activeRoomId: roomId });
-            } catch(e) { console.error("Error joining:", e); }
+            } catch(e) { 
+                console.error("Error joining:", e); 
+            }
         };
         joinRoom();
 
@@ -221,20 +237,21 @@ export default function RoomDetailScreen() {
             unsubMembers();
             unsubMessages();
             const leaveRoom = async () => {
-                if (!isJoined) return;
+                if (!isJoined || !auth.currentUser) return;
                 try {
+                    const currentId = auth.currentUser.uid;
                     useSocialStore.setState({ activeRoomId: null });
-                    await deleteDoc(doc(membersRef, currentUid));
+                    await deleteDoc(doc(db, 'rooms', roomId, 'members', currentId));
                     
                     // Remove uid from room's members array
                     await updateDoc(doc(db, 'rooms', roomId), {
-                        members: arrayRemove(currentUid)
+                        members: arrayRemove(currentId)
                     });
                 } catch(e) { console.error("Error leaving:", e); }
             };
             leaveRoom();
         };
-    }, [id, currentUid, currentName]);
+    }, [id, currentUser]);
 
     // Enhanced Members State with real-time tasks
     const [enhancedMembers, setEnhancedMembers] = useState<any[]>([]);

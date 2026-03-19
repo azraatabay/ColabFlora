@@ -60,48 +60,77 @@ export default function LoginScreen() {
         }
 
         setLoading(true);
+        let loginEmail = email.trim();
+
         try {
-            let loginEmail = email.trim();
+            console.log("Giriş akışı başlatıldı: ", email);
 
-            // Eğer @ içermiyorsa kullanıcı adı (username) farz edip e-postasını bulalım
+            // 1. ADIM: Kullanıcı Adı ile Giriş Kontrolü
             if (!loginEmail.includes('@')) {
-                const usersRef = collection(db, 'users');
-                const q = query(usersRef, where('username', '==', loginEmail.toLowerCase()));
-                const querySnapshot = await getDocs(q);
+                console.log("Kullanıcı adı sorgulanıyor:", loginEmail);
+                try {
+                    const usersRef = collection(db, 'users');
+                    const q = query(usersRef, where('username', '==', loginEmail.toLowerCase()));
+                    const querySnapshot = await getDocs(q);
 
-                if (querySnapshot.empty) {
-                    Alert.alert('Giriş Hatası', 'Bu kullanıcı adına sahip bir hesap bulunamadı.');
+                    if (!querySnapshot.empty) {
+                        // Gerçek e-postayı Firestore'dan al
+                        loginEmail = querySnapshot.docs[0].data().email;
+                        console.log("E-posta adresi bulundu:", loginEmail);
+                    } else {
+                        Alert.alert('Giriş Hatası', 'Kullanıcı adı bulunamadı. Lütfen e-posta adresinizi kullanarak giriş yapın.');
+                        setLoading(false);
+                        return;
+                    }
+                } catch (firestoreError: any) {
+                    console.warn("Firestore sorgu hatası (Username lookup):", firestoreError?.message);
+                    Alert.alert('Giriş Hatası', 'Kullanıcı adı sorgulanamadı. Lütfen e-postanızla giriş yapmayı deneyin.');
                     setLoading(false);
                     return;
                 }
-
-                // Kullanıcı adıyla eşleşen e-postayı al
-                loginEmail = querySnapshot.docs[0].data().email;
             }
 
-            // Artık gerçek e-posta (loginEmail) ile giriş yapabiliriz
-            await loginUser(loginEmail, password);
-
-            // "Oturumum açık kalsın" durumunu kaydet
-            if (rememberMe) {
-                await AsyncStorage.setItem('rememberMe', 'true');
-            } else {
-                await AsyncStorage.removeItem('rememberMe');
+            // 2. ADIM: Firebase Auth (Kimlik Doğrulama)
+            try {
+                await loginUser(loginEmail, password);
+                console.log("Auth: Giriş başarılı!");
+            } catch (authError: any) {
+                // Hata objesinin varlığını güvenli şekilde kontrol et
+                const errorCode = authError?.code || 'unknown';
+                console.error("Auth Hata Kodu:", errorCode);
+                
+                let message = 'Giriş yapılamadı.';
+                if (errorCode === 'auth/user-not-found' || errorCode === 'auth/invalid-credential') {
+                    message = 'E-posta/Kullanıcı adı veya şifre hatalı.';
+                } else if (errorCode === 'auth/wrong-password') {
+                    message = 'Şifre hatalı.';
+                } else if (errorCode === 'auth/invalid-email') {
+                    message = 'Geçersiz e-posta formatı. Lütfen kontrol edin.';
+                } else if (errorCode === 'auth/too-many-requests') {
+                    message = 'Çok fazla deneme yapıldı. Lütfen daha sonra tekrar deneyin.';
+                } else if (errorCode === 'auth/network-request-failed') {
+                    message = 'İnternet bağlantınızı kontrol edin.';
+                }
+                
+                Alert.alert('Giriş Hatası', message);
+                setLoading(false);
+                return;
             }
 
-            // Auth state değişikliğini AuthContext yakalar → otomatik yönlendirme
+            // 3. ADIM: İkincil İşlemler ve Yönlendirme (Kritik)
+            try {
+                if (rememberMe) await AsyncStorage.setItem('rememberMe', 'true');
+                else await AsyncStorage.removeItem('rememberMe');
+            } catch (e) {
+                console.warn("AsyncStorage hatası:", e);
+            }
+
+            // Her durumda ana sayfaya yönlendir
+            router.replace('/(tabs)');
+            
         } catch (error: any) {
-            let message = 'Giriş yapılırken bir hata oluştu.';
-            if (error.code === 'auth/user-not-found') {
-                message = 'Bu e-posta adresine kayıtlı bir hesap bulunamadı.';
-            } else if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
-                message = 'E-posta veya şifre hatalı.';
-            } else if (error.code === 'auth/invalid-email') {
-                message = 'Geçersiz e-posta adresi.';
-            } else if (error.code === 'auth/too-many-requests') {
-                message = 'Çok fazla başarısız deneme. Lütfen daha sonra tekrar deneyin.';
-            }
-            Alert.alert('Giriş Hatası', message);
+            console.error("Giriş akışında beklenmedik hata:", error?.message);
+            Alert.alert('Hata', 'Giriş işlemi sırasında teknik bir sorun oluştu.');
         } finally {
             setLoading(false);
         }

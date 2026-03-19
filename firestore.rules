@@ -3,40 +3,84 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Helper function to check if users are friends
+    function areFriends(uid1, uid2) {
+      let id1 = uid1 + '_' + uid2;
+      let id2 = uid2 + '_' + uid1;
+      return (exists(/databases/$(database)/documents/friendships/$(id1)) && 
+              get(/databases/$(database)/documents/friendships/$(id1)).data.status == 'accepted') ||
+             (exists(/databases/$(database)/documents/friendships/$(id2)) && 
+              get(/databases/$(database)/documents/friendships/$(id2)).data.status == 'accepted');
+    }
+
+    // Helper to check if a user is blocked
+    function isBlockedBy(targetUid, byUid) {
+      let userData = get(/databases/$(database)/documents/users/$(byUid)).data;
+      return userData.blockedUsers != null && targetUid in userData.blockedUsers;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // 2. Bireysel Kullanıcı Verileri
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    // 1. Users
+    match /users/{userId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.uid == userId;
     }
 
-    // 3. Ortak Odalar
+    // 2. Friendships
+    match /friendships/{friendshipId} {
+      allow read: if request.auth != null && request.auth.uid in resource.data.users;
+      allow create: if request.auth != null && 
+        request.auth.uid in request.resource.data.users &&
+        !isBlockedBy(request.auth.uid, (request.resource.data.users[0] == request.auth.uid ? request.resource.data.users[1] : request.resource.data.users[0])) &&
+        !isBlockedBy((request.resource.data.users[0] == request.auth.uid ? request.resource.data.users[1] : request.resource.data.users[0]), request.auth.uid);
+      allow update: if request.auth != null && request.auth.uid in resource.data.users;
+      allow delete: if request.auth != null && request.auth.uid in resource.data.users;
+    }
+
+    // 3. Messages
+    match /messages/{chatId}/chats/{msgId} {
+      allow read: if request.auth != null && (
+        chatId.split('_')[0] == request.auth.uid || 
+        chatId.split('_')[1] == request.auth.uid
+      );
+      allow create: if request.auth != null && 
+        request.auth.uid == request.resource.data.senderId &&
+        !isBlockedBy(request.auth.uid, request.resource.data.receiverId) &&
+        !isBlockedBy(request.resource.data.receiverId, request.auth.uid);
+    }
+
+    // 4. Study Sessions
+    match /studySessions/{userId}/sessions/{date} {
+      allow read: if request.auth != null && (request.auth.uid == userId || areFriends(request.auth.uid, userId));
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // 5. Study Requests
+    match /studyRequests/{requestId} {
+      allow read: if request.auth != null && (request.auth.uid == resource.data.senderId || request.auth.uid == resource.data.receiverId);
+      allow create: if request.auth != null && 
+        request.auth.uid == request.resource.data.senderId &&
+        !isBlockedBy(request.auth.uid, request.resource.data.receiverId);
+      allow update, delete: if request.auth != null && (request.auth.uid == resource.data.senderId || request.auth.uid == resource.data.receiverId);
+    }
+
+    // 6. Rooms (Existing)
     match /rooms/{roomId} {
-      // Listeleme: Giriş yapmış her kullanıcı odaları listede görebilir.
       allow list: if request.auth != null;
-      
-      // Okuma (get): Sadece odanın üyeleri odanın detaylarını (mesajlar, görevler vb.) görebilir.
       allow get: if request.auth != null && (request.auth.uid in resource.data.members);
-      
-      // Oluşturma: Giriş yapmış kullanıcı, kendisini 'members' listesine ekleyerek oda oluşturabilir.
       allow create: if request.auth != null && 
         (request.auth.uid in request.resource.data.members) &&
         (request.resource.data.createdBy == request.auth.uid);
-      
-      // Güncelleme: Odanın mevcut bir üyesi odayı güncelleyebilir (örn. yeni biri katılırken).
       allow update: if request.auth != null && 
         (request.auth.uid in resource.data.members || request.auth.uid in request.resource.data.members);
-
-      // Silme: Sadece odayı kuran kişi silebilir.
       allow delete: if request.auth != null && resource.data.createdBy == request.auth.uid;
 
-      // 4. Alt Koleksiyonlar (messages, tasks vb.)
       match /{subcollection}/{documentId} {
         allow read, write: if request.auth != null;
       }
     }
-
   }
 }
