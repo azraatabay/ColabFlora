@@ -9,17 +9,7 @@ import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, where,
 import { db, auth } from '@/firebaseConfig';
 
 const RoomCard = React.memo(({ item, theme, onPress }: any) => {
-    const [memberCount, setMemberCount] = useState(0);
-
-    useEffect(() => {
-        const membersRef = collection(db, 'rooms', item.id, 'members');
-        const unsub = onSnapshot(membersRef, (snap) => {
-            setMemberCount(snap.size);
-        }, (error) => {
-            console.error("RoomCard members listener error:", error);
-        });
-        return () => unsub();
-    }, [item.id]);
+    const memberCount = item.members?.length || 0;
 
     return (
         <TouchableOpacity
@@ -66,30 +56,37 @@ export default function GroupsScreen() {
     const [rooms, setRooms] = useState<any[]>([]);
 
     useEffect(() => {
-        if (!auth.currentUser?.uid) return; // Auth yoksa istek atma
+        // Auth state listener to ensure we have a user before starting room listener
+        const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+            if (user) {
+                const q = query(
+                    collection(db, 'rooms'),
+                    orderBy('createdAt', 'desc')
+                );
+                
+                const unsubscribeRooms = onSnapshot(q, (snapshot) => {
+                    const roomsData = snapshot.docs.map(doc => ({
+                        id: doc.id,
+                        ...doc.data()
+                    }));
+                    setRooms(roomsData);
+                }, (error) => {
+                    console.error("GroupsScreen rooms onSnapshot error:", error);
+                    if (error.code === 'permission-denied') {
+                        console.warn("Permission denied: Check if rules allow 'read' and 'list' on /rooms collection.");
+                    } else {
+                        console.error("Detailed Firestore Error:", JSON.stringify(error, null, 2));
+                    }
+                });
 
-        const q = query(
-            collection(db, 'rooms'),
-            orderBy('createdAt', 'desc')
-        );
-        
-        const unsubscribe = onSnapshot(q, (snapshot) => {
-            const roomsData = snapshot.docs.map(doc => ({
-                id: doc.id,
-                ...doc.data()
-            }));
+                return () => unsubscribeRooms();
+            } else {
+                setRooms([]);
+                console.log("GroupsScreen: No authenticated user, clearing rooms list.");
+            }
+        });
 
-            // Sort by createdAt locally since we're using array-contains
-            roomsData.sort((a: any, b: any) => {
-                const dateA = a.createdAt?.toDate()?.getTime() || 0;
-                const dateB = b.createdAt?.toDate()?.getTime() || 0;
-                return dateB - dateA;
-            });
-
-            setRooms(roomsData);
-        }, (error) => console.error(error));
-
-        return () => unsubscribe();
+        return () => unsubscribeAuth();
     }, []);
 
     // Create Room State
@@ -107,7 +104,10 @@ export default function GroupsScreen() {
     const handleCreateRoom = async () => {
         if (newRoomName.trim()) {
             try {
-                if (!auth.currentUser?.uid) return;
+                if (!auth.currentUser?.uid) {
+                    Alert.alert("Hata", "Oda kurmak için giriş yapmalısınız.");
+                    return;
+                }
                 
                 await addDoc(collection(db, 'rooms'), {
                     name: newRoomName.trim(),
@@ -124,7 +124,7 @@ export default function GroupsScreen() {
                 setNewRoomName(''); setNewRoomDescription(''); setIsPrivate(false); setPin('');
             } catch (error) {
                 console.error("Error creating room:", error);
-                Alert.alert("Hata", "Oda oluşturulamadı. Lütfen bağlantınızı kontrol edin.");
+                Alert.alert("Hata", "Oda oluşturulamadı. Lütfen yetkilerinizi veya internetinizi kontrol edin.");
             }
         }
     };
