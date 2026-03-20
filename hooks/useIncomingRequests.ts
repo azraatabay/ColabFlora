@@ -60,7 +60,7 @@ export const useIncomingRequests = () => {
             setRequests(enrichedRequests);
             setLoading(false);
         }, (error) => {
-            console.error("useIncomingRequests onSnapshot hatası:", error);
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
             setLoading(false);
         });
 

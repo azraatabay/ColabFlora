@@ -34,12 +34,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         try {
             await firebaseSignOut(auth);
         } catch (error) {
-            console.error('Çıkış yapılırken hata oluştu:', error);
+            console.error('\u00c7\u0131k\u0131\u015f yap\u0131l\u0131rken hata olu\u015ftu:', error);
         }
     };
 
+    // Kullanici hem giris yapmis hem de e-postasini dogrulamis olmali
+    const isAuthenticated = !!user && !!user.emailVerified;
+
     return (
-        <AuthContext.Provider value={{ user, isAuthenticated: !!user, loading, signOut }}>
+        <AuthContext.Provider value={{ user, isAuthenticated, loading, signOut }}>
             {children}
         </AuthContext.Provider>
     );

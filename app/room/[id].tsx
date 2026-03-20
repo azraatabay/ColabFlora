@@ -169,11 +169,7 @@ export default function RoomDetailScreen() {
                 setRoom({ id: docSnap.id, ...docSnap.data() });
             }
         }, (error) => {
-            if (error.code === 'permission-denied') {
-                console.warn("Firestore: Permission Denied for room data. Auth state might be transitioning.");
-            } else {
-                console.error("Room listener error:", error);
-            }
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
         // 2. Members & Their Real-time Tasks
@@ -182,11 +178,7 @@ export default function RoomDetailScreen() {
             const m = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
             setMembers(m);
         }, (error) => {
-            if (error.code === 'permission-denied') {
-                console.warn("Firestore: Permission Denied for room members.");
-            } else {
-                console.error("Members listener error:", error);
-            }
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
         // 3. Messages
@@ -196,11 +188,7 @@ export default function RoomDetailScreen() {
             const msgs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
             setGroupMessages(msgs);
         }, (error) => {
-            if (error.code === 'permission-denied') {
-                console.warn("Firestore: Permission Denied for room messages.");
-            } else {
-                console.error("Messages listener error:", error);
-            }
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
         // Join room
@@ -281,6 +269,8 @@ export default function RoomDetailScreen() {
                 // Update the specific member in the running array
                 runningMembers = runningMembers.map(m => m.id === member.id ? { ...m, tasks: memberTasks } : m);
                 setEnhancedMembers([...runningMembers]);
+            }, (error) => {
+                console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
             });
             unsubs.push(unsub);
         });

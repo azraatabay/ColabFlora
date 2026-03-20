@@ -141,12 +141,12 @@ export default function PomodoroScreen() {
             message,
             [
                 { 
-                    text: "Hayır/Vazgeç", 
+                    text: "Hayır", 
                     style: "cancel",
                     onPress: () => setIsActive(true) // Kaldığı yerden devam
                 },
                 { 
-                    text: "Evet/İptal Et", 
+                    text: "Evet", 
                     style: "destructive",
                     onPress: async () => {
                         const user = auth.currentUser;
@@ -293,7 +293,7 @@ export default function PomodoroScreen() {
             </View>
 
             <AppText style={[styles.infoText, { color: theme.icon }]}>
-                odaklandığınız her dakika 1 flora kazandırır
+                Odaklandığınız her dakika 1 flora kazandırır.
             </AppText>
         </View>
     );

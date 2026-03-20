@@ -93,6 +93,8 @@ export default function ProfileScreen() {
             }
             setIncomingRequests(requestsData);
             setRequestsLoading(false);
+        }, (error) => {
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
         return () => unsubscribe();

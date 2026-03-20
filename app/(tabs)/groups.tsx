@@ -1,12 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, FlatList, TextInput, Modal, Switch, Alert, TouchableWithoutFeedback, Keyboard } from 'react-native';
-import { Users, Plus, ChevronRight, Lock, Globe } from 'lucide-react-native';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { StyleSheet, View, Text, TouchableOpacity, TextInput, Modal, Switch, Alert, TouchableWithoutFeedback, Keyboard, ScrollView, Dimensions } from 'react-native';
+import { Users, Plus, ChevronRight, Lock, Globe, RefreshCcw } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useRouter } from 'expo-router';
-import { useSocialStore } from '@/store/useSocialStore';
-import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, where, updateDoc, doc, arrayUnion } from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, where, updateDoc, doc, arrayUnion, limit } from 'firebase/firestore';
 import { db, auth } from '@/firebaseConfig';
+
+const { width } = Dimensions.get('window');
 
 const RoomCard = React.memo(({ item, theme, onPress }: any) => {
     const memberCount = item.members?.length || 0;
@@ -17,8 +18,8 @@ const RoomCard = React.memo(({ item, theme, onPress }: any) => {
             onPress={onPress}
             activeOpacity={0.7}
         >
-            <View style={[styles.roomThemeIcon, { backgroundColor: '#F1F8E9' }]}>
-                <Text style={styles.emojiText}>{item.theme}</Text>
+            <View style={[styles.roomThemeIcon, { backgroundColor: theme.background }]}>
+                <Text style={styles.emojiText}>{item.theme || '🎓'}</Text>
             </View>
 
             <View style={styles.roomInfo}>
@@ -28,19 +29,17 @@ const RoomCard = React.memo(({ item, theme, onPress }: any) => {
                         <Lock size={12} color={theme.icon} style={{ marginRight: 4 }} /> :
                         <Globe size={12} color={theme.icon} style={{ marginRight: 4 }} />
                     }
-                    <Text style={[styles.roomDetailText, { color: theme.icon, marginRight: 15 }]}>
+                    <Text style={[styles.roomDetailText, { color: theme.icon }]} numberOfLines={1}>
                         {item.isPrivate ? "Özel" : "Herkese Açık"}
                     </Text>
-
+                </View>
+                <View style={[styles.roomDetails, { marginTop: 2 }]}>
                     <Users size={12} color={theme.icon} style={{ marginRight: 4 }} />
-                    <Text style={[styles.roomDetailText, { color: theme.icon }]}>
+                    <Text style={[styles.roomDetailText, { color: theme.icon }]} numberOfLines={1}>
                         {memberCount} Kişi Çalışıyor
                     </Text>
                 </View>
-                {item.description && <Text style={[styles.roomDesc, { color: theme.icon }]} numberOfLines={1}>{item.description}</Text>}
             </View>
-
-            <ChevronRight size={20} color={theme.icon} />
         </TouchableOpacity>
     );
 });
@@ -50,53 +49,100 @@ export default function GroupsScreen() {
     const theme = Colors[colorScheme ?? 'light'];
     const router = useRouter();
 
-    const { joinRoom } = useSocialStore();
-
     // Firebase Rooms State
-    const [rooms, setRooms] = useState<any[]>([]);
+    const [myRooms, setMyRooms] = useState<any[]>([]);
+    const [allOtherRooms, setAllOtherRooms] = useState<any[]>([]); // To filter from
+    const [exploreRooms, setExploreRooms] = useState<any[]>([]);
+    const [exploreOffset, setExploreOffset] = useState(0);
+
+    const checkLimit = () => {
+        if (myRooms.length >= 5) {
+            Alert.alert("Hata", "En fazla 5 odaya katılabilirsiniz.");
+            return false;
+        }
+        return true;
+    };
 
     useEffect(() => {
-        let unsubscribeRooms: (() => void) | null = null;
+        let unsubscribeMyRooms: (() => void) | null = null;
+        let unsubscribeAllRooms: (() => void) | null = null;
 
-        // Auth state listener to ensure we have a user before starting room listener
         const unsubscribeAuth = auth.onAuthStateChanged((user) => {
-            // Önceki oda dinleyicisini temizle
-            if (unsubscribeRooms) {
-                unsubscribeRooms();
-                unsubscribeRooms = null;
-            }
+            if (unsubscribeMyRooms) unsubscribeMyRooms();
+            if (unsubscribeAllRooms) unsubscribeAllRooms();
 
             if (user) {
-                const q = query(
+                // 1. My Rooms
+                const qMyRooms = query(
                     collection(db, 'rooms'),
-                    orderBy('createdAt', 'desc')
+                    where('members', 'array-contains', user.uid)
                 );
                 
-                unsubscribeRooms = onSnapshot(q, (snapshot) => {
+                unsubscribeMyRooms = onSnapshot(qMyRooms, (snapshot) => {
                     const roomsData = snapshot.docs.map(doc => ({
                         id: doc.id,
                         ...doc.data()
                     }));
-                    setRooms(roomsData);
+                    setMyRooms(roomsData);
                 }, (error) => {
-                    console.error("GroupsScreen rooms onSnapshot error:", error);
-                    if (error.code === 'permission-denied') {
-                        console.warn("Permission denied: Check if rules allow 'read' and 'list' on /rooms collection.");
-                    } else {
-                        console.error("Detailed Firestore Error:", JSON.stringify(error, null, 2));
-                    }
+                    console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
                 });
+
+                // 2. All Rooms for explore (Limit to 50 to avoid huge reads, we'll shuffle/paginate locally)
+                const qAllRooms = query(
+                    collection(db, 'rooms'),
+                    orderBy('createdAt', 'desc'),
+                    limit(50)
+                );
+
+                unsubscribeAllRooms = onSnapshot(qAllRooms, (snapshot) => {
+                    const roomsData = snapshot.docs.map(doc => ({
+                        id: doc.id,
+                        ...doc.data()
+                    }));
+                    setAllOtherRooms(roomsData);
+                }, (error) => {
+                    console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
+                });
+
             } else {
-                setRooms([]);
-                console.log("GroupsScreen: No authenticated user, clearing rooms list.");
+                setMyRooms([]);
+                setAllOtherRooms([]);
+                setExploreRooms([]);
             }
         });
 
         return () => {
             unsubscribeAuth();
-            if (unsubscribeRooms) unsubscribeRooms();
+            if (unsubscribeMyRooms) unsubscribeMyRooms();
+            if (unsubscribeAllRooms) unsubscribeAllRooms();
         };
     }, []);
+
+    // Update derived explore rooms when offset or dependencies change
+    useEffect(() => {
+        if (!auth.currentUser) return;
+        
+        // Filter out rooms that are already in myRooms
+        const myRoomIds = myRooms.map(r => r.id);
+        const filtered = allOtherRooms.filter(r => !myRoomIds.includes(r.id));
+        
+        // Sort/Shuffle or just use createdAt ordering. We'll use the natural order.
+        // Slice 8 rooms based on offset
+        let sliced = filtered.slice(exploreOffset, exploreOffset + 8);
+        
+        // Loop back if we run out of rooms
+        if (sliced.length === 0 && filtered.length > 0 && exploreOffset > 0) {
+            setExploreOffset(0);
+            sliced = filtered.slice(0, 8);
+        }
+        
+        setExploreRooms(sliced);
+    }, [allOtherRooms, myRooms, exploreOffset]);
+
+    const handleRefreshExplore = () => {
+        setExploreOffset(prev => prev + 8);
+    };
 
     // Create Room State
     const [modalVisible, setModalVisible] = useState(false);
@@ -111,6 +157,8 @@ export default function GroupsScreen() {
     const [joinPin, setJoinPin] = useState('');
 
     const handleCreateRoom = async () => {
+        if (!checkLimit()) return;
+
         if (newRoomName.trim()) {
             try {
                 if (!auth.currentUser?.uid) {
@@ -139,19 +187,27 @@ export default function GroupsScreen() {
     };
 
     const handlePressRoom = async (room: any) => {
-        if (room.isPrivate) {
+        const isMyRoom = myRooms.some(r => r.id === room.id);
+        
+        if (!isMyRoom) {
+            if (!checkLimit()) return;
+        }
+
+        if (room.isPrivate && !isMyRoom) {
             setSelectedRoomId(room.id);
             setJoinPin('');
             setJoinModalVisible(true);
         } else {
-            try {
-                if (auth.currentUser?.uid) {
-                    await updateDoc(doc(db, 'rooms', room.id), {
-                        members: arrayUnion(auth.currentUser.uid)
-                    });
+            if (!isMyRoom) {
+                try {
+                    if (auth.currentUser?.uid) {
+                        await updateDoc(doc(db, 'rooms', room.id), {
+                            members: arrayUnion(auth.currentUser.uid)
+                        });
+                    }
+                } catch (error) {
+                    console.error("Error joining room:", error);
                 }
-            } catch (error) {
-                console.error("Error joining room:", error);
             }
             router.push(`/room/${room.id}` as any);
         }
@@ -159,8 +215,13 @@ export default function GroupsScreen() {
 
     const handleJoinPrivateRoom = async () => {
         if (selectedRoomId) {
-            const room = rooms.find(r => r.id === selectedRoomId);
+            const room = allOtherRooms.find(r => r.id === selectedRoomId);
             if (room && room.pin === joinPin) {
+                if (!checkLimit()) {
+                    setJoinModalVisible(false);
+                    return;
+                }
+
                 try {
                     if (auth.currentUser?.uid) {
                         await updateDoc(doc(db, 'rooms', selectedRoomId), {
@@ -179,38 +240,75 @@ export default function GroupsScreen() {
     };
 
     return (
-        <View style={[styles.container, { backgroundColor: '#F1F8E9' }]}>
-            <View style={[styles.header, { backgroundColor: theme.card }]}>
+        <View style={[styles.container, { backgroundColor: theme.background }]}>
+            <View style={[styles.header, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
                 <Text style={[styles.title, { color: theme.text }]}>Ortak Çalışma Odaları</Text>
                 <TouchableOpacity
-                    style={[styles.createButton, { backgroundColor: '#4a6741' }]}
-                    onPress={() => setModalVisible(true)}
+                    style={[styles.createButton, { backgroundColor: theme.primary }]}
+                    onPress={() => {
+                        if (checkLimit()) setModalVisible(true);
+                    }}
                 >
-                    <Plus size={18} color="#fff" />
-                    <Text style={styles.createButtonText}>Oda Kur</Text>
+                    <Plus size={18} color="#000" />
+                    <Text style={[styles.createButtonText, { color: '#000' }]}>Oda Kur</Text>
                 </TouchableOpacity>
             </View>
 
-            {rooms.length === 0 ? (
-                <View style={styles.emptyStateContainer}>
-                    <Text style={[styles.emptyStateIcon, { fontSize: 64, marginBottom: 15 }]}>🌱</Text>
-                    <Text style={[styles.emptyStateTitle, { color: theme.text }]}>Odaklanma Zamanı!</Text>
-                    <Text style={[styles.emptyStateText, { color: theme.icon }]}>
-                        Henüz bir odaya katılmadın. Hemen {'\n'}
-                        <Text style={{ fontWeight: 'bold', color: '#4a6741' }}>+ Oda Kur</Text> butonuna tıklayarak ilk odanı oluştur!
-                    </Text>
+            <ScrollView 
+                contentContainerStyle={styles.scrollContainer}
+                showsVerticalScrollIndicator={false}
+            >
+                {/* Katıldığım Odalar */}
+                <View style={styles.sectionHeader}>
+                    <Text style={[styles.sectionTitle, { color: theme.text }]}>Katıldığım Odalar</Text>
                 </View>
-            ) : (
-                <FlatList
-                    data={rooms}
-                    keyExtractor={item => item.id}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerStyle={styles.listContainer}
-                    renderItem={({ item }) => (
-                        <RoomCard item={item} theme={theme} onPress={() => handlePressRoom(item)} />
-                    )}
-                />
-            )}
+
+                {myRooms.length === 0 ? (
+                    <View style={[styles.emptyStateBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                        <Text style={[styles.emptyStateIcon]}>🌱</Text>
+                        <Text style={[styles.emptyStateText, { color: theme.icon }]}>
+                            Henüz bir odaya katılmadınız. Aşağıdan veya oda kurarak başlayın!
+                        </Text>
+                    </View>
+                ) : (
+                    <View style={styles.cardsGrid}>
+                        {myRooms.map(room => (
+                            <RoomCard key={room.id} item={room} theme={theme} onPress={() => handlePressRoom(room)} />
+                        ))}
+                    </View>
+                )}
+
+                {/* Tüm Odalar */}
+                <View style={[styles.sectionHeader, { marginTop: 25 }]}>
+                    <Text style={[styles.sectionTitle, { color: theme.text }]}>Tüm Odalar</Text>
+                </View>
+
+                {exploreRooms.length === 0 ? (
+                    <Text style={[styles.emptyStateText, { color: theme.icon, textAlign: 'center', marginTop: 10 }]}>
+                        Keşfedilecek yeni oda bulunamadı.
+                    </Text>
+                ) : (
+                    <View style={styles.cardsGrid}>
+                        {exploreRooms.map(room => (
+                            <RoomCard key={room.id} item={room} theme={theme} onPress={() => handlePressRoom(room)} />
+                        ))}
+                    </View>
+                )}
+
+                {/* Refresh Button */}
+                {exploreRooms.length > 0 && (
+                    <TouchableOpacity 
+                        style={[styles.refreshButton, { backgroundColor: theme.primary }]} 
+                        onPress={handleRefreshExplore}
+                        activeOpacity={0.8}
+                    >
+                        <Text style={[styles.refreshButtonText, { color: '#000' }]}>Daha Fazla Oda Keşfet (Yenile)</Text>
+                        <RefreshCcw size={16} color="#000" style={{ marginLeft: 6 }} />
+                    </TouchableOpacity>
+                )}
+                
+                <View style={{ height: 40 }} />
+            </ScrollView>
 
             {/* Oda Kurma Modalı */}
             <Modal animationType="fade" transparent={true} visible={modalVisible} onRequestClose={() => setModalVisible(false)}>
@@ -306,16 +404,34 @@ const styles = StyleSheet.create({
     header: { padding: 20, borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     title: { fontSize: 20, fontWeight: 'bold' },
     createButton: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, gap: 5 },
-    createButtonText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
-    listContainer: { padding: 15 },
-    roomCard: { flexDirection: 'row', alignItems: 'center', padding: 15, marginBottom: 15, borderRadius: 16, backgroundColor: '#FFF', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
-    roomThemeIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginRight: 15 },
-    emojiText: { fontSize: 24 },
+    createButtonText: { fontWeight: 'bold', fontSize: 14 },
+    scrollContainer: { padding: 15 },
+    sectionHeader: { marginBottom: 12, marginLeft: 5 },
+    sectionTitle: { fontSize: 18, fontWeight: '700' },
+    cardsGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+    roomCard: { 
+        width: '48%', 
+        padding: 12, 
+        marginBottom: 15, 
+        borderRadius: 16, 
+        borderWidth: 1, 
+        shadowColor: '#000', 
+        shadowOffset: { width: 0, height: 1 }, 
+        shadowOpacity: 0.05, 
+        shadowRadius: 5, 
+        elevation: 1 
+    },
+    roomThemeIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+    emojiText: { fontSize: 20 },
     roomInfo: { flex: 1 },
-    roomName: { fontSize: 16, fontWeight: '700', marginBottom: 6, color: '#2d3a28' },
-    roomDetails: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
-    roomDetailText: { fontSize: 13, fontWeight: '500', color: '#888' },
-    roomDesc: { fontSize: 12, marginTop: 4, color: '#aaa' },
+    roomName: { fontSize: 15, fontWeight: '700', marginBottom: 6 },
+    roomDetails: { flexDirection: 'row', alignItems: 'center' },
+    roomDetailText: { fontSize: 11, fontWeight: '500' },
+    refreshButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', padding: 14, borderRadius: 20, marginTop: 10, alignSelf: 'center', paddingHorizontal: 20 },
+    refreshButtonText: { fontSize: 15, fontWeight: 'bold' },
+    emptyStateBox: { padding: 20, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+    emptyStateIcon: { fontSize: 32, marginBottom: 10 },
+    emptyStateText: { fontSize: 14, textAlign: 'center', lineHeight: 20, opacity: 0.8 },
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
     modalView: { width: '85%', borderRadius: 20, padding: 20, borderWidth: 1 },
     modalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
@@ -325,8 +441,4 @@ const styles = StyleSheet.create({
     modalButtons: { flexDirection: 'row', justifyContent: 'space-between', gap: 15, marginTop: 10 },
     modalButton: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
     modalButtonText: { fontWeight: 'bold', fontSize: 16 },
-    emptyStateContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30, paddingBottom: 100 },
-    emptyStateIcon: { fontSize: 72, marginBottom: 20 },
-    emptyStateTitle: { fontSize: 22, fontWeight: 'bold', marginBottom: 10, textAlign: 'center' },
-    emptyStateText: { fontSize: 16, textAlign: 'center', lineHeight: 24, opacity: 0.8 }
 });

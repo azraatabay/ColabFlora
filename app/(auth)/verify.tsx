@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     View,
     Text,
@@ -9,6 +9,8 @@ import {
     Alert,
     ActivityIndicator,
     ScrollView,
+    Linking,
+    BackHandler,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { logoutUser, resendVerificationEmail } from '@/services/authService';
@@ -18,13 +20,34 @@ import { auth } from '@/firebaseConfig';
 const COLORS = {
     pageBg: '#C5DEBA',
     cardBg: '#CCBB99',
-    inputBg: '#E8DCCA',
     textDark: '#3A2E1F',
     textMuted: '#6B5D4D',
     accent: '#8B7355',
     white: '#FFFFFF',
-    error: '#FF6B6B',
     success: '#27AE60',
+    emailBtn: '#5B8C5A',
+    warningBg: '#FFF3CD',
+    warningText: '#856404',
+};
+
+const getEmailAppUrl = (email: string): { url: string; label: string } => {
+    const domain = email?.split('@')[1]?.toLowerCase() || '';
+    if (domain === 'gmail.com') {
+        return { url: Platform.OS === 'ios' ? 'googlegmail://' : 'https://mail.google.com', label: "Gmail'i A\u00e7" };
+    }
+    if (domain === 'outlook.com' || domain === 'hotmail.com' || domain === 'live.com') {
+        return { url: Platform.OS === 'ios' ? 'ms-outlook://' : 'https://outlook.live.com', label: "Outlook'u A\u00e7" };
+    }
+    if (domain === 'yahoo.com' || domain === 'ymail.com') {
+        return { url: 'https://mail.yahoo.com', label: "Yahoo Mail'i A\u00e7" };
+    }
+    if (domain === 'icloud.com' || domain === 'me.com' || domain === 'mac.com') {
+        return { url: Platform.OS === 'ios' ? 'message://' : 'https://www.icloud.com/mail', label: "iCloud Mail'i A\u00e7" };
+    }
+    if (domain === 'yandex.com' || domain === 'yandex.com.tr') {
+        return { url: 'https://mail.yandex.com', label: "Yandex Mail'i A\u00e7" };
+    }
+    return { url: 'mailto:', label: "E-posta Uygulamas\u0131n\u0131 A\u00e7" };
 };
 
 export default function VerifyScreen() {
@@ -33,50 +56,85 @@ export default function VerifyScreen() {
     const [checkLoading, setCheckLoading] = useState(false);
     const [resendLoading, setResendLoading] = useState(false);
     const [cooldown, setCooldown] = useState(0);
+    const [verified, setVerified] = useState(false);
 
-    // Cooldown timer for resend button
+    // Android geri tusu engelle
+    useEffect(() => {
+        const backAction = () => {
+            Alert.alert(
+                'Do\u011frulama Gerekli',
+                'Hesab\u0131n\u0131z\u0131 kullanabilmek i\u00e7in e-posta do\u011frulamas\u0131n\u0131 tamamlaman\u0131z gerekiyor.',
+                [
+                    { text: 'Tamam', style: 'cancel' },
+                    {
+                        text: 'Vazge\u00e7',
+                        style: 'destructive',
+                        onPress: async () => {
+                            await logoutUser();
+                            router.replace('/(auth)/login');
+                        },
+                    },
+                ]
+            );
+            return true;
+        };
+        const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
+        return () => backHandler.remove();
+    }, []);
+
+    // Cooldown timer
     useEffect(() => {
         if (cooldown <= 0) return;
         const timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
         return () => clearTimeout(timer);
     }, [cooldown]);
 
-    // Start with a 60 second cooldown since email was just sent during registration
     useEffect(() => {
         setCooldown(60);
     }, []);
 
+    const emailApp = getEmailAppUrl(email || '');
+
+    const handleOpenEmailApp = async () => {
+        try {
+            const canOpen = await Linking.canOpenURL(emailApp.url);
+            if (canOpen) {
+                await Linking.openURL(emailApp.url);
+            } else {
+                const webFallbacks: { [key: string]: string } = {
+                    'gmail.com': 'https://mail.google.com',
+                    'outlook.com': 'https://outlook.live.com',
+                    'hotmail.com': 'https://outlook.live.com',
+                    'live.com': 'https://outlook.live.com',
+                    'yahoo.com': 'https://mail.yahoo.com',
+                };
+                const domain = email?.split('@')[1]?.toLowerCase() || '';
+                const fallbackUrl = webFallbacks[domain];
+                if (fallbackUrl) {
+                    await Linking.openURL(fallbackUrl);
+                } else {
+                    await Linking.openURL('mailto:');
+                }
+            }
+        } catch (error) {
+            Alert.alert('Hata', 'E-posta uygulamas\u0131 a\u00e7\u0131lamad\u0131. L\u00fctfen e-posta uygulaman\u0131z\u0131 manuel olarak a\u00e7\u0131n.');
+        }
+    };
+
     const handleCheckVerification = async () => {
         setCheckLoading(true);
         try {
+            await auth.currentUser?.reload(); // Firebase'den güncel durumu çek
             const user = auth.currentUser;
-            if (!user) throw new Error('Kullanıcı bulunamadı.');
-
-            // Kullanıcı bilgilerini yenile
-            await user.reload();
-
-            if (user.emailVerified) {
-                Alert.alert(
-                    'Başarılı! 🎉',
-                    'E-posta adresiniz doğrulandı. Giriş sayfasına yönlendiriliyorsunuz.',
-                    [
-                        {
-                            text: 'Tamam',
-                            onPress: async () => {
-                                await logoutUser();
-                                router.replace('/(auth)/login');
-                            },
-                        },
-                    ]
-                );
+            
+            if (user?.emailVerified) {
+                await user.getIdToken(true); // Global Context'in güncellenmesi için token yeniliyoruz
+                router.replace('/(tabs)'); // Onaylıysa içeri al
             } else {
-                Alert.alert(
-                    'Henüz Doğrulanmadı',
-                    'E-posta adresiniz henüz doğrulanmamış. Lütfen e-posta kutunuzu kontrol edin ve doğrulama bağlantısına tıklayın.'
-                );
+                Alert.alert("Uyarı", "E-posta henüz doğrulanmamış.");
             }
         } catch (error: any) {
-            Alert.alert('Hata', error.message || 'Doğrulama durumu kontrol edilemedi.');
+            Alert.alert('Hata', error.message || 'Durum kontrol edilemedi.');
         } finally {
             setCheckLoading(false);
         }
@@ -87,21 +145,16 @@ export default function VerifyScreen() {
         setResendLoading(true);
         try {
             await resendVerificationEmail();
-            setCooldown(60); // 60 saniyelik bekleme süresi
+            setCooldown(60);
             Alert.alert(
-                'Başarılı',
-                'Yeni doğrulama e-postası gönderildi. Spam/Gereksiz klasörünü kontrol etmeyi unutmayın!'
+                'G\u00f6nderildi',
+                'Yeni do\u011frulama e-postas\u0131 g\u00f6nderildi. Spam/Gereksiz klas\u00f6r\u00fcn\u00fc kontrol etmeyi unutmay\u0131n!'
             );
         } catch (error: any) {
-            Alert.alert('Hata', error.message || 'E-posta tekrar gönderilemedi.');
+            Alert.alert('Hata', error.message || 'E-posta tekrar g\u00f6nderilemedi.');
         } finally {
             setResendLoading(false);
         }
-    };
-
-    const handleCancel = async () => {
-        await logoutUser();
-        router.replace('/(auth)/login');
     };
 
     return (
@@ -111,22 +164,56 @@ export default function VerifyScreen() {
         >
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 <View style={styles.card}>
-                    <TouchableOpacity style={styles.backButton} onPress={handleCancel}>
-                        <Ionicons name="arrow-back" size={24} color={COLORS.textDark} />
-                    </TouchableOpacity>
-
-                    {/* İkon */}
+                    {/* Ikon */}
                     <View style={styles.iconContainer}>
-                        <Ionicons name="mail-outline" size={64} color={COLORS.accent} />
+                        <Ionicons name={verified ? "checkmark-circle" : "mail-outline"} size={64} color={verified ? COLORS.success : COLORS.accent} />
                     </View>
 
-                    <Text style={styles.title}>E-posta Doğrulama</Text>
+                    <Text style={styles.title}>E-posta Do{'\u011f'}rulama</Text>
+
+                    {/* Zorunlu uyari */}
+                    <View style={styles.warningBox}>
+                        <Ionicons name="warning-outline" size={20} color={COLORS.warningText} />
+                        <Text style={styles.warningText}>
+                            Do{'\u011f'}rulama e-postas{'\u0131'} g{'\u00f6'}nderildi. L{'\u00fc'}tfen spam (gereksiz) klas{'\u00f6'}r{'\u00fc'}n{'\u00fc'} kontrol etmeyi unutmay{'\u0131'}n.
+                        </Text>
+                    </View>
+
                     <Text style={styles.description}>
-                        <Text style={{ fontWeight: 'bold' }}>{email}</Text> adresine bir doğrulama bağlantısı
-                        gönderdik. Lütfen e-posta kutunuzu kontrol edin ve bağlantıya tıklayın.
+                        <Text style={{ fontWeight: 'bold' }}>{email}</Text> adresine bir do{'\u011f'}rulama ba{'\u011f'}lant{'\u0131'}s{'\u0131'}
+                        {' '}g{'\u00f6'}nderdik. Do{'\u011f'}rulamadan devam edemezsiniz.
                     </Text>
 
-                    {/* Doğrulamayı Kontrol Et */}
+                    {/* Adim Adim */}
+                    <View style={styles.stepsContainer}>
+                        <View style={styles.stepRow}>
+                            <View style={styles.stepNumber}><Text style={styles.stepNumberText}>1</Text></View>
+                            <Text style={styles.stepText}>A{'\u015f'}a{'\u011f'}{'\u0131'}daki butona t{'\u0131'}klayarak e-posta uygulaman{'\u0131'}z{'\u0131'} a{'\u00e7'}{'\u0131'}n</Text>
+                        </View>
+                        <View style={styles.stepRow}>
+                            <View style={styles.stepNumber}><Text style={styles.stepNumberText}>2</Text></View>
+                            <Text style={styles.stepText}>Gelen do{'\u011f'}rulama e-postas{'\u0131'}ndaki ba{'\u011f'}lant{'\u0131'}ya t{'\u0131'}klay{'\u0131'}n</Text>
+                        </View>
+                        <View style={[styles.stepRow, { marginBottom: 0 }]}>
+                            <View style={styles.stepNumber}><Text style={styles.stepNumberText}>3</Text></View>
+                            <Text style={styles.stepText}>Buraya d{'\u00f6'}n{'\u00fc'}p a{'\u015f'}a{'\u011f'}{'\u0131'}daki "Do{'\u011f'}rulad{'\u0131'}m, Devam Et" butonuna bas{'\u0131'}n</Text>
+                        </View>
+                    </View>
+
+                    {/* Mail Uygulamasini Ac */}
+                    <TouchableOpacity
+                        style={styles.emailButton}
+                        onPress={handleOpenEmailApp}
+                        activeOpacity={0.8}
+                    >
+                        <View style={styles.buttonRow}>
+                            <Ionicons name="mail-open-outline" size={22} color={COLORS.white} />
+                            <Text style={styles.emailButtonText}>{emailApp.label}</Text>
+                            <Ionicons name="open-outline" size={18} color={COLORS.white} />
+                        </View>
+                    </TouchableOpacity>
+
+                    {/* Dogruladim Devam Et */}
                     <TouchableOpacity
                         style={[styles.verifyButton, checkLoading && styles.disabledButton]}
                         onPress={handleCheckVerification}
@@ -137,12 +224,12 @@ export default function VerifyScreen() {
                         ) : (
                             <View style={styles.buttonRow}>
                                 <Ionicons name="checkmark-circle-outline" size={22} color={COLORS.white} />
-                                <Text style={styles.verifyButtonText}>Doğrulamayı Kontrol Et</Text>
+                                <Text style={styles.verifyButtonText}>Do{'\u011f'}rulad{'\u0131'}m, Devam Et</Text>
                             </View>
                         )}
                     </TouchableOpacity>
 
-                    {/* Tekrar Gönder */}
+                    {/* Tekrar Gonder */}
                     <TouchableOpacity
                         onPress={handleResend}
                         disabled={resendLoading || cooldown > 0}
@@ -153,21 +240,11 @@ export default function VerifyScreen() {
                         ) : (
                             <Text style={[styles.resendText, cooldown > 0 && { color: COLORS.textMuted }]}>
                                 {cooldown > 0
-                                    ? `Tekrar gönder (${cooldown}s)`
-                                    : 'E-posta gelmedi mi? Tekrar Gönder'}
+                                    ? `Tekrar g\u00f6nder (${cooldown}s)`
+                                    : 'E-posta gelmedi mi? Tekrar G\u00f6nder'}
                             </Text>
                         )}
                     </TouchableOpacity>
-
-                    {/* Bilgi Kutusu */}
-                    <View style={styles.infoBox}>
-                        <Ionicons name="information-circle-outline" size={20} color={COLORS.textMuted} />
-                        <Text style={styles.infoText}>
-                            E-posta almadıysanız lütfen{' '}
-                            <Text style={{ fontWeight: 'bold' }}>Spam/Gereksiz</Text> klasörünü kontrol edin.
-                            Doğrulama bağlantısına tıkladıktan sonra "Doğrulamayı Kontrol Et" butonuna basın.
-                        </Text>
-                    </View>
                 </View>
             </ScrollView>
         </KeyboardAvoidingView>
@@ -195,10 +272,6 @@ const styles = StyleSheet.create({
         shadowRadius: 12,
         elevation: 8,
     },
-    backButton: {
-        alignSelf: 'flex-start',
-        marginBottom: 16,
-    },
     iconContainer: {
         marginBottom: 16,
         padding: 16,
@@ -211,12 +284,76 @@ const styles = StyleSheet.create({
         color: COLORS.textDark,
         marginBottom: 12,
     },
+    warningBox: {
+        flexDirection: 'row',
+        backgroundColor: COLORS.warningBg,
+        padding: 12,
+        borderRadius: 12,
+        marginBottom: 16,
+        alignItems: 'center',
+        gap: 10,
+        width: '100%',
+    },
+    warningText: {
+        flex: 1,
+        fontSize: 13,
+        color: COLORS.warningText,
+        fontWeight: '600',
+        lineHeight: 18,
+    },
     description: {
         fontSize: 15,
         color: COLORS.textDark,
         textAlign: 'center',
-        marginBottom: 32,
+        marginBottom: 24,
         lineHeight: 22,
+    },
+    stepsContainer: {
+        width: '100%',
+        marginBottom: 24,
+        backgroundColor: 'rgba(58, 46, 31, 0.05)',
+        borderRadius: 14,
+        padding: 16,
+    },
+    stepRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 12,
+    },
+    stepNumber: {
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        backgroundColor: COLORS.accent,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 12,
+    },
+    stepNumberText: {
+        color: COLORS.white,
+        fontSize: 14,
+        fontWeight: '800',
+    },
+    stepText: {
+        flex: 1,
+        fontSize: 14,
+        color: COLORS.textDark,
+        fontWeight: '500',
+        lineHeight: 20,
+    },
+    emailButton: {
+        backgroundColor: COLORS.emailBtn,
+        width: '100%',
+        paddingVertical: 16,
+        borderRadius: 14,
+        alignItems: 'center',
+        marginBottom: 12,
+    },
+    emailButtonText: {
+        color: COLORS.white,
+        fontSize: 17,
+        fontWeight: '800',
+        marginHorizontal: 10,
     },
     verifyButton: {
         backgroundColor: COLORS.accent,
@@ -228,7 +365,7 @@ const styles = StyleSheet.create({
     },
     verifyButtonText: {
         color: COLORS.white,
-        fontSize: 18,
+        fontSize: 17,
         fontWeight: '800',
         marginLeft: 8,
     },
@@ -250,20 +387,5 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontWeight: '600',
         textDecorationLine: 'underline',
-    },
-    infoBox: {
-        flexDirection: 'row',
-        backgroundColor: 'rgba(58, 46, 31, 0.05)',
-        padding: 12,
-        borderRadius: 12,
-        marginTop: 24,
-        alignItems: 'center',
-        gap: 10,
-    },
-    infoText: {
-        flex: 1,
-        fontSize: 12,
-        color: COLORS.textMuted,
-        lineHeight: 18,
     },
 });

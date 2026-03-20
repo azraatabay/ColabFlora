@@ -35,41 +35,36 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
     const colorScheme = useColorScheme();
-    const { isAuthenticated, loading: authLoading } = useAuth();
+    const { user, loading: authLoading } = useAuth();
     const router = useRouter();
     const segments = useSegments();
-    const [appIsReady, setAppIsReady] = useState(false);
 
-    // Splash ekranı beklet
+    // 1. Yüklenme Durumu ve Splash Screen
+    const isAuthReady = !authLoading;
+
+    // 2. Güvenli Yönlendirme (Safe Routing)
     useEffect(() => {
-        async function prepare() {
-            try {
-                await new Promise(resolve => setTimeout(resolve, 4000));
-            } catch (e) {
-                console.warn(e);
-            } finally {
-                setAppIsReady(true);
+        if (!isAuthReady) return; // Auth henüz hazır değilse hiçbir şey yapma
+
+        // Expo Router'ın tamamen hazır olması ve navigation'ın güvenli çalışması
+        // için sıradaki microtask'ta çalışmasını sağlıyoruz (yönlendirme hatasını önler).
+        setTimeout(() => {
+            const inAuthGroup = segments[0] === '(auth)'; // Kullanıcı login/register sayfalarında mı?
+            const isVerifyScreen = segments.join('/') === '(auth)/verify';
+
+            // 3. Yönlendirme Koşulları
+            if (!user && !inAuthGroup) {
+                router.replace('/(auth)/login'); // Kullanıcı yoksa ve auth sayfalarında değilse logine at
+            } else if (user && !user.emailVerified && !isVerifyScreen) {
+                router.replace('/(auth)/verify'); // Kullanıcı var, onaysız ve verify sayfasında değilse oraya at
+            } else if (user && user.emailVerified && (inAuthGroup || isVerifyScreen)) {
+                router.replace('/(tabs)'); // Onaylıysa ve giriş/verify sayfasındaysa içeri al
             }
-        }
-        prepare();
-    }, []);
-
-    // Auth durumuna göre yönlendirme
-    useEffect(() => {
-        if (!appIsReady || authLoading) return;
-
-        const inAuthGroup = segments[0] === '(auth)';
-
-        if (isAuthenticated && inAuthGroup) {
-            // Giriş yapmış kullanıcı auth sayfasındaysa → ana sayfaya
-            router.replace('/(tabs)');
-        } else if (!isAuthenticated && !inAuthGroup) {
-            // Giriş yapmamış kullanıcı ana sayfadaysa → login'e
-            router.replace('/(auth)/login');
-        }
-    }, [isAuthenticated, authLoading, appIsReady, segments]);
+        }, 1);
+    }, [user, isAuthReady, segments]);
 
     const subscribeToEconomy = useEconomyStore((state) => state.subscribeToEconomy);
+    const isAuthenticated = !!user && !!user?.emailVerified;
 
     useEffect(() => {
         let unsubscribe: (() => void) | undefined;
@@ -83,8 +78,16 @@ function RootLayoutNav() {
         };
     }, [isAuthenticated, subscribeToEconomy]);
 
-    if (!appIsReady || authLoading) {
-        return <LoadingScreen onLayoutRootView={async () => { await SplashScreen.hideAsync(); }} />;
+    useEffect(() => {
+        // Yüklenme tamamlandığında Splash ekranını gizle
+        if (isAuthReady) {
+            SplashScreen.hideAsync().catch(() => {});
+        }
+    }, [isAuthReady]);
+
+    // isAuthReady false olduğu sürüce bekleme/loading bileşenini göster, ana render'ı tut.
+    if (!isAuthReady) {
+        return <LoadingScreen />;
     }
 
     return (

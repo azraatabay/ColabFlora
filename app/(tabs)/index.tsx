@@ -127,12 +127,7 @@ export default function CalendarScreen() {
         }));
         setTasks(tasksData);
       }, (error) => {
-        // Yetki hatası durumunda dondurmak yerine sessizce logla veya kullanıcıya bildir
-        if (error.code === 'permission-denied') {
-          console.warn("Firestore: Permission Denied for todos. Auth state might be transitioning.");
-        } else {
-          console.error("Error fetching tasks: ", error);
-        }
+        console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
       });
     });
 

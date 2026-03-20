@@ -43,6 +43,8 @@ export const useWeeklyStudy = (userId: string | undefined) => {
             // Fill missing days if needed (optional, for now just show what we have)
             setStats(formattedStats);
             setLoading(false);
+        }, (error) => {
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
         return () => unsubscribe();

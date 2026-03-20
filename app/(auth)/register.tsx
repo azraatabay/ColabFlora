@@ -295,11 +295,8 @@ export default function RegisterScreen() {
             const phoneValue = phone.trim() || undefined;
             await registerUser(email.trim(), password, username.trim(), birthDate, phoneValue);
 
-            // Başarılı kayıt — Doğrulama sayfasına yönlendir
-            router.push({
-                pathname: '/(auth)/verify',
-                params: { email: email.trim() }
-            });
+            // Başarılı kayıt — Global dinleyici otomatik olarak /verify ekranına atacaktır.
+            // router.replace ve auth.signOut kullanılmadı.
         } catch (error: any) {
             console.error('Kayıt Hatası: ', error);
             let message = 'Kayıt sırasında bir hata oluştu.';

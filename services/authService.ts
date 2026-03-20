@@ -9,24 +9,33 @@ import { auth } from '@/firebaseConfig';
 import { getUsersRef } from './database';
 
 /**
- * Kullanıcı girişi yapar.
- * Firebase Auth emailVerified kontrolünü yapar.
+ * Kullan\u0131c\u0131 giri\u015fi yapar.
+ * Firebase Auth emailVerified kontrol\u00fcn\u00fc yapar.
  */
 export const loginUser = async (email: string, password: string) => {
   const userCredential = await signInWithEmailAndPassword(auth, email, password);
-  const user = userCredential.user;
+  
+  // Güncel durumu çekmek için reload yapıyoruz
+  await auth.currentUser?.reload();
+  const user = auth.currentUser || userCredential.user;
 
-  // Firebase Auth e-posta doğrulaması kontrolü
+  // Firebase Auth e-posta do\u011frulamas\u0131 kontrol\u00fc
   if (!user.emailVerified) {
+    // Do\u011frulama e-postas\u0131n\u0131 tekrar g\u00f6nder
+    try {
+      await sendEmailVerification(user, getActionCodeSettings());
+    } catch (e) {
+      console.warn('[AUTH] Do\u011frulama e-postas\u0131 tekrar g\u00f6nderilemedi:', e);
+    }
     await signOut(auth);
-    throw { code: 'auth/not-verified', message: 'E-posta adresiniz henüz doğrulanmamış. Lütfen e-posta kutunuzu kontrol edin.' };
+    throw { code: 'auth/not-verified', email: user.email, message: 'E-posta adresiniz hen\u00fcz do\u011frulanmam\u0131\u015f.' };
   }
 
   return userCredential;
 };
 
 /**
- * Kullanıcı kaydı oluşturur, Firestore'a kaydeder ve doğrulama e-postası gönderir.
+ * Kullan\u0131c\u0131 kayd\u0131 olu\u015fturur, Firestore'a kaydeder ve do\u011frulama e-postas\u0131 g\u00f6nderir.
  */
 export const registerUser = async (
   email: string,
@@ -39,7 +48,7 @@ export const registerUser = async (
   const user = userCredential.user;
   const uid = user.uid;
 
-  // 1. Kullanıcı verisini Firestore'a yaz
+  // 1. Kullan\u0131c\u0131 verisini Firestore'a yaz
   const usersRef = getUsersRef();
   const refinedDocRef = doc(usersRef, uid);
   
@@ -56,25 +65,41 @@ export const registerUser = async (
     createdAt: serverTimestamp(),
   });
 
-  // 2. Firebase Auth doğrulama e-postası gönder
-  await sendEmailVerification(user);
-  console.log(`[AUTH] Doğrulama e-postası gönderildi: ${email}`);
+  // 2. Firebase Auth do\u011frulama e-postas\u0131 g\u00f6nder (uygulamaya geri y\u00f6nlendirme ile)
+  await sendEmailVerification(user, getActionCodeSettings());
+  console.log(`[AUTH] Do\u011frulama e-postas\u0131 g\u00f6nderildi: ${email}`);
 
   return { userCredential };
 };
 
 /**
- * Doğrulama e-postasını tekrar gönderir.
+ * Do\u011frulama e-postas\u0131n\u0131 tekrar g\u00f6nderir.
  */
 export const resendVerificationEmail = async () => {
   const user = auth.currentUser;
-  if (!user) throw new Error('Kullanıcı bulunamadı.');
-  await sendEmailVerification(user);
-  console.log(`[AUTH] Doğrulama e-postası tekrar gönderildi: ${user.email}`);
+  if (!user) throw new Error('Kullan\u0131c\u0131 bulunamad\u0131.');
+  await sendEmailVerification(user, getActionCodeSettings());
+  console.log(`[AUTH] Do\u011frulama e-postas\u0131 tekrar g\u00f6nderildi: ${user.email}`);
 };
 
 /**
- * Kullanıcı çıkışı yapar.
+ * Firebase do\u011frulama e-postas\u0131 i\u00e7in ActionCodeSettings.
+ * handleCodeInApp: true — do\u011frulama linki uygulamay\u0131 a\u00e7ar.
+ */
+const getActionCodeSettings = () => ({
+  url: 'https://colabflora.firebaseapp.com',
+  handleCodeInApp: true,
+  iOS: {
+    bundleId: 'com.azraatabay.ColabFloraApp',
+  },
+  android: {
+    packageName: 'com.azraatabay.ColabFloraApp',
+    installApp: true,
+  },
+});
+
+/**
+ * Kullan\u0131c\u0131 \u00e7\u0131k\u0131\u015f\u0131 yapar.
  */
 export const logoutUser = async () => {
   return await signOut(auth);

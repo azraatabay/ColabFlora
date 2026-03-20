@@ -68,7 +68,7 @@ export const useEconomyStore = create<EconomyState>((set, get) => ({
                 set({ flora: data.totalFlora || 0 });
             }
         }, (error) => {
-             console.error("[useEconomyStore] Error in user listener:", error);
+             console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
         // 2. Envanter (Tohumlar ve Su vb.) Dinleyicisi
@@ -100,7 +100,7 @@ export const useEconomyStore = create<EconomyState>((set, get) => ({
 
             set({ ownedSeeds: newOwnedSeeds, seeds: newSeedsMap, water: waterCount });
         }, (error) => {
-             console.error("[useEconomyStore] Error in inventory listener:", error);
+             console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
         // 3. Bahçe (Ekilen Çiçekler) Dinleyicisi
@@ -125,7 +125,7 @@ export const useEconomyStore = create<EconomyState>((set, get) => ({
 
             set({ plantedFlowers: newPlantedFlowers });
         }, (error) => {
-             console.error("[useEconomyStore] Error in garden listener:", error);
+             console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
         
         // 4. Rozetler Dinleyicisi
@@ -137,7 +137,7 @@ export const useEconomyStore = create<EconomyState>((set, get) => ({
             });
             set({ badges: newBadges });
         }, (error) => {
-            console.error("[useEconomyStore] Error in badges listener:", error);
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
         // Component unmount olduğunda tüm listener'ları temizle

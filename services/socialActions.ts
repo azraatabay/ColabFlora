@@ -124,7 +124,7 @@ export const socialActions = {
             }));
             callback(requests);
         }, (error) => {
-            console.error("IncomingRequests listen hatası:", error);
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
     }
 };

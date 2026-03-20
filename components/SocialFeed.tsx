@@ -140,6 +140,8 @@ export function SocialFeed({ roomId }: { roomId?: string }) {
         const unsubscribe = onSnapshot(q, (snapshot) => {
             const posts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             setFeedPosts(posts);
+        }, (error) => {
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
         return () => unsubscribe();
     }, [roomId]);

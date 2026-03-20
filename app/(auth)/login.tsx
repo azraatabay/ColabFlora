@@ -14,13 +14,12 @@ import {
     Modal,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { sendPasswordResetEmail } from 'firebase/auth';
+import { sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { auth, db } from '@/firebaseConfig';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { signInWithGoogle, getGoogleSignInErrorMessage } from '@/utils/googleSignIn';
-import { loginUser } from '@/services/authService';
 
 // ── Tasarım renk paleti ──
 const COLORS = {
@@ -63,74 +62,71 @@ export default function LoginScreen() {
         let loginEmail = email.trim();
 
         try {
-            console.log("Giriş akışı başlatıldı: ", email);
-
             // 1. ADIM: Kullanıcı Adı ile Giriş Kontrolü
             if (!loginEmail.includes('@')) {
-                console.log("Kullanıcı adı sorgulanıyor:", loginEmail);
                 try {
                     const usersRef = collection(db, 'users');
                     const q = query(usersRef, where('username', '==', loginEmail.toLowerCase()));
                     const querySnapshot = await getDocs(q);
 
                     if (!querySnapshot.empty) {
-                        // Gerçek e-postayı Firestore'dan al
                         loginEmail = querySnapshot.docs[0].data().email;
-                        console.log("E-posta adresi bulundu:", loginEmail);
                     } else {
                         Alert.alert('Giriş Hatası', 'Kullanıcı adı bulunamadı. Lütfen e-posta adresinizi kullanarak giriş yapın.');
                         setLoading(false);
                         return;
                     }
                 } catch (firestoreError: any) {
-                    console.warn("Firestore sorgu hatası (Username lookup):", firestoreError?.message);
-                    Alert.alert('Giriş Hatası', 'Kullanıcı adı sorgulanamadı. Lütfen e-postanızla giriş yapmayı deneyin.');
+                    Alert.alert('Giriş Hatası', firestoreError?.message || 'Kullanıcı adı sorgulanamadı.');
                     setLoading(false);
                     return;
                 }
             }
 
-            // 2. ADIM: Firebase Auth (Kimlik Doğrulama)
-            try {
-                await loginUser(loginEmail, password);
-                console.log("Auth: Giriş başarılı!");
-            } catch (authError: any) {
-                // Hata objesinin varlığını güvenli şekilde kontrol et
-                const errorCode = authError?.code || 'unknown';
-                console.error("Auth Hata Kodu:", errorCode);
-                
-                let message = 'Giriş yapılamadı.';
-                if (errorCode === 'auth/user-not-found' || errorCode === 'auth/invalid-credential') {
-                    message = 'E-posta/Kullanıcı adı veya şifre hatalı.';
-                } else if (errorCode === 'auth/wrong-password') {
-                    message = 'Şifre hatalı.';
-                } else if (errorCode === 'auth/invalid-email') {
-                    message = 'Geçersiz e-posta formatı. Lütfen kontrol edin.';
-                } else if (errorCode === 'auth/too-many-requests') {
-                    message = 'Çok fazla deneme yapıldı. Lütfen daha sonra tekrar deneyin.';
-                } else if (errorCode === 'auth/network-request-failed') {
-                    message = 'İnternet bağlantınızı kontrol edin.';
-                }
-                
-                Alert.alert('Giriş Hatası', message);
+            // 2. ADIM: Firebase Auth ile giriş yap
+            const userCredential = await signInWithEmailAndPassword(auth, loginEmail, password);
+
+            // 3. ADIM: Kullanıcı durumunu Firebase'den güncel olarak çek (önbellek sorunu çözümü)
+            await auth.currentUser?.reload();
+
+            // 4. ADIM: E-posta doğrulama kontrolü (reload sonrası güncel değer)
+            if (!auth.currentUser?.emailVerified) {
+                // Doğrulanmamış — sistemden at ve uyarı göster
+                await signOut(auth);
+                Alert.alert('Hata', 'Lütfen e-posta adresinize gönderilen linke tıklayarak hesabınızı doğrulayın.');
                 setLoading(false);
                 return;
             }
 
-            // 3. ADIM: İkincil İşlemler ve Yönlendirme (Kritik)
+            // 4. ADIM: Doğrulanmış — Remember me kaydet
             try {
                 if (rememberMe) await AsyncStorage.setItem('rememberMe', 'true');
                 else await AsyncStorage.removeItem('rememberMe');
             } catch (e) {
-                console.warn("AsyncStorage hatası:", e);
+                // AsyncStorage hatası girişi engellemez
             }
 
-            // Her durumda ana sayfaya yönlendir
+            // 5. ADIM: KESİN OLARAK ana sayfaya yönlendir
             router.replace('/(tabs)');
-            
+
         } catch (error: any) {
-            console.error("Giriş akışında beklenmedik hata:", error?.message);
-            Alert.alert('Hata', 'Giriş işlemi sırasında teknik bir sorun oluştu.');
+            // Tüm hataları ekrana göster, asla sessizce geçme
+            const errorCode = error?.code || 'unknown';
+            let message = error?.message || 'Giriş işlemi sırasında bir hata oluştu.';
+
+            if (errorCode === 'auth/user-not-found' || errorCode === 'auth/invalid-credential') {
+                message = 'E-posta/Kullanıcı adı veya şifre hatalı.';
+            } else if (errorCode === 'auth/wrong-password') {
+                message = 'Şifre hatalı.';
+            } else if (errorCode === 'auth/invalid-email') {
+                message = 'Geçersiz e-posta formatı.';
+            } else if (errorCode === 'auth/too-many-requests') {
+                message = 'Çok fazla deneme yapıldı. Lütfen daha sonra tekrar deneyin.';
+            } else if (errorCode === 'auth/network-request-failed') {
+                message = 'İnternet bağlantınızı kontrol edin.';
+            }
+
+            Alert.alert('Giriş Başarısız', error?.message || message);
         } finally {
             setLoading(false);
         }

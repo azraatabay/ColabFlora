@@ -183,6 +183,8 @@ export const useSocialStore = create<SocialState>((set, get) => ({
                 }
             }
             set({ friends: friendProfiles });
+        }, (error) => {
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
         // 2. Listen to User's Blocked List
@@ -190,6 +192,8 @@ export const useSocialStore = create<SocialState>((set, get) => ({
             if (docSnap.exists()) {
                 set({ blockedUsers: docSnap.data().blockedUsers || [] });
             }
+        }, (error) => {
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
         set({ socialSubscriptions: [unsubFriends, unsubUser] });

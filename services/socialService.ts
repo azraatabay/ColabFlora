@@ -111,6 +111,8 @@ export const socialService = {
                 ...doc.data()
             }));
             callback(messages);
+        }, (error) => {
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
     },
 
