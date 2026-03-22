@@ -369,7 +369,7 @@ export default function GardenScreen() {
                     {/* Tohum Ek Placeholder */}
                     <TouchableOpacity
                         style={[styles.flowerWrapper, styles.placeholderWrapper]}
-                        onPress={() => router.push('/market')}
+                        onPress={() => setModalVisible(true)}
                     >
                         <View style={[styles.placeholderContent, { backgroundColor: 'rgba(255,255,255,0.4)', borderColor: theme.border }]}>
                             <AppText style={styles.placeholderIconText}>+</AppText>

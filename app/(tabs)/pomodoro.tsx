@@ -8,7 +8,7 @@ import { AppText } from '@/components/AppText';
 import { useSocialStore } from '@/store/useSocialStore';
 import Svg, { Circle } from 'react-native-svg';
 import { auth, db } from '@/firebaseConfig';
-import { doc, updateDoc, collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, updateDoc, collection, addDoc, serverTimestamp, increment } from 'firebase/firestore';
 import { economyService } from '@/services/economyService';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);

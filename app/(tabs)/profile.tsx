@@ -10,9 +10,10 @@ import { useRouter } from 'expo-router';
 import { AppText } from '@/components/AppText';
 import * as ImagePicker from 'expo-image-picker';
 import { auth, db, storage } from '@/firebaseConfig';
-import { collection, query, where, getDocs, doc, getDoc, updateDoc, onSnapshot, deleteDoc, serverTimestamp, increment } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, getDoc, updateDoc, onSnapshot, deleteDoc, serverTimestamp, increment, limit, orderBy } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Circle, G } from 'react-native-svg';
 import { useWeeklyStudy } from '@/hooks/useWeeklyStudy';
 import { socialService } from '@/services/socialService';
 import { IncomingRequests } from '@/components/IncomingRequests';
@@ -56,7 +57,46 @@ export default function ProfileScreen() {
 
     // Profil veriler
     const [userData, setUserData] = useState<{ username: string; profileImageUrl: string | null }>({ username: 'Yükleniyor...', profileImageUrl: null });
+    const [userDataLoading, setUserDataLoading] = useState(true);
     const [uploading, setUploading] = useState(false);
+
+    // Seçili Arkadaş Stats (Bar Chart - Current Week)
+    const [selectedUserStats, setSelectedUserStats] = useState<any[]>([]);
+    const [statsLoadingSec, setStatsLoadingSec] = useState(false);
+
+    useEffect(() => {
+        let unsubscribe = () => {};
+        if (selectedUser?.id) {
+            setStatsLoadingSec(true);
+            
+            const today = new Date();
+            const dayOfWeek = today.getDay();
+            const distToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+            const monday = new Date(today);
+            monday.setDate(today.getDate() + distToMonday);
+            
+            const getStr = (d: Date) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+            const mondayStr = getStr(monday);
+            
+            const sunday = new Date(monday);
+            sunday.setDate(monday.getDate() + 6);
+            const sundayStr = getStr(sunday);
+
+            const q = query(
+                collection(db, 'studySessions', selectedUser.id, 'sessions'), 
+                where('__name__', '>=', mondayStr),
+                where('__name__', '<=', sundayStr),
+                orderBy('__name__', 'asc')
+            );
+            
+            unsubscribe = onSnapshot(q, (snapshot) => {
+                // Return id mapping
+                setSelectedUserStats(snapshot.docs.map(s => ({ id: s.id, ...s.data() })));
+                setStatsLoadingSec(false);
+            });
+        }
+        return () => unsubscribe();
+    }, [selectedUser?.id]);
 
     // Arama ve İstek State
     const [searchQuery, setSearchQuery] = useState('');
@@ -100,20 +140,27 @@ export default function ProfileScreen() {
         return () => unsubscribe();
     }, [auth.currentUser]);
 
+    // Giden İstekleri Dinle (Search UI için)
+    const [outboundRequests, setOutboundRequests] = useState<string[]>([]);
+    useEffect(() => {
+        if (!auth.currentUser) return;
+        const q = query(
+            collection(db, 'friendships'),
+            where('senderId', '==', auth.currentUser.uid),
+            where('status', '==', 'pending')
+        );
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            const outbounds = snapshot.docs.map(doc => doc.data().receiverId);
+            setOutboundRequests(outbounds);
+        });
+        return () => unsubscribe();
+    }, [auth.currentUser]);
+
     // İstek Aksiyonları
     const handleAcceptFriend = async (requestId: string, senderId: string) => {
         if (!auth.currentUser) return;
         try {
-            // 1. Durumu güncelle
-            await updateDoc(doc(db, 'friendships', requestId), {
-                status: 'accepted',
-                acceptedAt: serverTimestamp()
-            });
-
-            // 2. Sayaçları artır (Atomic)
-            await updateDoc(doc(db, 'users', senderId), { friendCount: increment(1) });
-            await updateDoc(doc(db, 'users', auth.currentUser.uid), { friendCount: increment(1) });
-
+            await socialService.acceptFriendRequest(requestId, senderId);
             Alert.alert("Başarılı", "Arkadaşlık isteği kabul edildi!");
         } catch (error) {
             Alert.alert("Hata", "İşlem tamamlanamadı.");
@@ -122,10 +169,10 @@ export default function ProfileScreen() {
 
     const handleRejectFriend = async (requestId: string) => {
         try {
-            await deleteDoc(doc(db, 'friendships', requestId));
+            await socialService.declineFriendRequest(requestId);
             console.log("İstek silindi.");
         } catch (error) {
-            Alert.alert("Hata", "İstek silinirken bir sorun oluştu.");
+            Alert.alert("Hata", "İstek reddedilirken bir sorun oluştu.");
         }
     };
     // Sosyal dinleyicileri başlat
@@ -137,14 +184,35 @@ export default function ProfileScreen() {
     // Kullanıcı verisini çek
     useEffect(() => {
         const fetchUserData = async () => {
-            if (auth.currentUser) {
-                const userDoc = await getDoc(doc(db, 'users', auth.currentUser.uid));
+            const uid = auth.currentUser?.uid;
+            if (!uid) {
+                setUserDataLoading(false);
+                return;
+            }
+
+            try {
+                setUserDataLoading(true);
+                const userDoc = await getDoc(doc(db, 'users', uid));
                 if (userDoc.exists()) {
+                    const data = userDoc.data();
                     setUserData({
-                        username: userDoc.data().username || 'Kullanıcı',
-                        profileImageUrl: userDoc.data().profileImageUrl || null,
+                        username: data.username || data.displayName || 'İsimsizKullanıcı',
+                        profileImageUrl: data.profileImageUrl || null,
+                    });
+                } else {
+                    setUserData({
+                        username: 'İsimsizKullanıcı',
+                        profileImageUrl: null,
                     });
                 }
+            } catch (error) {
+                console.error("Profil çekme hatası:", error);
+                setUserData({
+                    username: 'İsimsizKullanıcı',
+                    profileImageUrl: null,
+                });
+            } finally {
+                setUserDataLoading(false);
             }
         };
         fetchUserData();
@@ -280,18 +348,27 @@ export default function ProfileScreen() {
         }
     };
 
-    const handleSearch = async () => {
-        if (!searchQuery.trim()) return;
+    const handleSearch = async (text: string) => {
+        const val = text.trim();
+        if (!val) {
+            setSearchResults([]);
+            return;
+        }
         setIsSearching(true);
         try {
+            const searchVal = val.toLowerCase();
             const q = query(
                 collection(db, 'users'),
-                where('username', '==', searchQuery.trim().replace('@', ''))
+                where('username', '>=', searchVal),
+                where('username', '<=', searchVal + '\uf8ff'),
+                limit(10)
             );
             const snapshot = await getDocs(q);
             const results = snapshot.docs
                 .map(doc => ({ id: doc.id, ...doc.data() }))
                 .filter(u => u.id !== auth.currentUser?.uid);
+            
+            // KURAL 3: Sadece yeni gelen listeyi bas (Overwrite yap)
             setSearchResults(results);
         } catch (error) {
             console.error("Arama hatası:", error);
@@ -303,9 +380,9 @@ export default function ProfileScreen() {
     const handleSendFriendRequest = async (targetUser: any) => {
         const success = await sendFriendRequest(targetUser.id);
         if (success) {
-            setRequestSentTo(prev => [...prev, targetUser.id]);
+            Alert.alert("Başarılı", "Arkadaşlık isteği başarıyla gönderildi.");
         } else {
-            Alert.alert("Hata", "İstek gönderilemedi. Zaten bir istek olabilir.");
+            Alert.alert("Bildirim", "İstek gönderilemedi. Zaten bir isteğiniz olabilir veya zaten arkadaşsınız.");
         }
     };
 
@@ -392,14 +469,16 @@ export default function ProfileScreen() {
             <View style={[styles.searchContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
                 <TextInput
                     style={[styles.searchInput, { color: theme.text }]}
-                    placeholder="Kullanıcı ara (@mery)..."
+                    placeholder="Kullanıcı ara..."
                     placeholderTextColor={theme.icon}
                     value={searchQuery}
-                    onChangeText={setSearchQuery}
+                    onChangeText={(text) => {
+                        setSearchQuery(text);
+                        handleSearch(text);
+                    }}
                     autoCapitalize="none"
-                    onSubmitEditing={handleSearch}
                 />
-                <TouchableOpacity onPress={handleSearch} disabled={isSearching}>
+                <TouchableOpacity onPress={() => handleSearch(searchQuery)} disabled={isSearching}>
                     {isSearching ? <ActivityIndicator size="small" color={theme.primary} /> : <Ionicons name="search" size={20} color={theme.icon} />}
                 </TouchableOpacity>
             </View>
@@ -407,31 +486,46 @@ export default function ProfileScreen() {
             {searchResults.length > 0 && (
                 <View style={{ marginBottom: 20 }}>
                     <AppText style={[styles.sectionTitle, { fontSize: 14, color: theme.icon }]}>Arama Sonuçları</AppText>
-                    {searchResults.map((user: any) => {
-                        const isSent = requestSentTo.includes(user.id);
-                        return (
-                            <View key={user.id} style={[styles.friendCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                                <AppText style={[styles.friendName, { color: theme.text }]}>@{user.username}</AppText>
-                                <TouchableOpacity 
-                                    style={[styles.actionBtn, { paddingVertical: 6, paddingHorizontal: 12, backgroundColor: isSent ? theme.card : theme.primary }]}
-                                    onPress={() => !isSent && handleSendFriendRequest(user)}
-                                    disabled={isSent || isRequesting}
-                                >
-                                    {isSent ? (
-                                        <AppText style={{ color: theme.icon, fontSize: 12 }}>İstek Gönderildi</AppText>
+                    <FlatList
+                        data={searchResults}
+                        keyExtractor={(item: any) => item.uid || item.id}
+                        scrollEnabled={false}
+                        renderItem={({ item: user }) => {
+                            const isFriend = friends.some(f => f.id === user.id);
+                            const isSent = outboundRequests.includes(user.id);
+                            
+                            return (
+                                <View style={[styles.friendCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                                    <AppText style={[styles.friendName, { color: theme.text }]}>@{user.username}</AppText>
+                                    
+                                    {isFriend ? (
+                                        <TouchableOpacity style={[styles.actionBtn, { paddingVertical: 6, paddingHorizontal: 12, backgroundColor: theme.card }]} disabled>
+                                            <AppText style={{ color: theme.icon, fontSize: 12 }}>Arkadaşsınız</AppText>
+                                        </TouchableOpacity>
                                     ) : (
-                                        <>
-                                            {isRequesting ? <ActivityIndicator size="small" color="#000" /> : <UserPlus size={16} color="#000" />}
-                                            <AppText style={{ color: '#000', fontWeight: 'bold', fontSize: 12 }}>İstek At</AppText>
-                                        </>
+                                        <TouchableOpacity 
+                                            style={[styles.actionBtn, { paddingVertical: 6, paddingHorizontal: 12, backgroundColor: isSent ? theme.card : theme.primary }]}
+                                            onPress={() => !isSent && handleSendFriendRequest(user)}
+                                            disabled={isSent || isRequesting}
+                                        >
+                                            {isSent ? (
+                                                <AppText style={{ color: theme.icon, fontSize: 12 }}>İstek Gönderildi</AppText>
+                                            ) : (
+                                                <>
+                                                    {isRequesting ? <ActivityIndicator size="small" color="#000" /> : <UserPlus size={16} color="#000" />}
+                                                    <AppText style={{ color: '#000', fontWeight: 'bold', fontSize: 12 }}>İstek At</AppText>
+                                                </>
+                                            )}
+                                        </TouchableOpacity>
                                     )}
-                                </TouchableOpacity>
-                                <TouchableOpacity onPress={() => setSearchResults([])} style={{ padding: 5 }}>
-                                    <X size={16} color={theme.icon} />
-                                </TouchableOpacity>
-                            </View>
-                        );
-                    })}
+
+                                    <TouchableOpacity onPress={() => setSearchResults([])} style={{ padding: 5 }}>
+                                        <X size={16} color={theme.icon} />
+                                    </TouchableOpacity>
+                                </View>
+                            );
+                        }}
+                    />
                 </View>
             )}
 
@@ -489,7 +583,9 @@ export default function ProfileScreen() {
                                     )}
                                 </View>
                             </TouchableOpacity>
-                            <AppText style={[styles.userName, { color: theme.text }]}>@{userData.username}</AppText>
+                            <AppText style={[styles.userName, { color: theme.text }]}>
+                                @{userDataLoading ? 'Yükleniyor...' : userData.username}
+                            </AppText>
                         </View>
 
                         {/* Badges */}
@@ -588,35 +684,97 @@ export default function ProfileScreen() {
                             </View>
                             <AppText style={[styles.userName, { color: theme.text, marginBottom: 20 }]}>{selectedUser?.name}</AppText>
 
-                            <View style={{ flexDirection: 'row', gap: 15, marginBottom: 20 }}>
+                            <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginBottom: 20, width: '100%', justifyContent: 'center' }}>
                                 <TouchableOpacity 
-                                    style={[styles.actionBtn, { backgroundColor: theme.primary }]}
+                                    style={[styles.smallActionBtn, { backgroundColor: theme.primary, flex: 1 }]}
                                     onPress={() => {
                                         router.push(`/chat?uid=${selectedUser?.id}` as any);
                                         setSelectedUser(null);
                                     }}
                                 >
-                                    <MessageCircle size={20} color="#000" />
-                                    <AppText style={{ fontWeight: 'bold', color: '#000' }}>Mesaj</AppText>
+                                    <MessageCircle size={18} color="#000" />
+                                    <AppText style={{ fontWeight: 'bold', color: '#000', fontSize: 13, marginLeft: 2 }}>Mesaj</AppText>
                                 </TouchableOpacity>
-                                <TouchableOpacity style={[styles.actionBtn, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 }]} onPress={() => selectedUser && handleRemoveFriend(selectedUser)}>
-                                    <UserPlus size={20} color={theme.text} />
-                                    <AppText style={{ fontWeight: 'bold', color: theme.text }}>Arkadaşlıktan Çıkar</AppText>
+                                <TouchableOpacity style={[styles.smallActionBtn, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1, flex: 1.2 }]} onPress={() => selectedUser && handleRemoveFriend(selectedUser)}>
+                                    <UserPlus size={18} color={theme.text} />
+                                    <AppText style={{ fontWeight: 'bold', color: theme.text, fontSize: 13, marginLeft: 2 }}>Çıkar</AppText>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={[styles.smallActionBtn, { backgroundColor: '#FEE2E2', borderColor: '#EF4444', borderWidth: 1, flex: 1 }]} onPress={() => selectedUser && handleBlockUser(selectedUser)}>
+                                    <Ban size={18} color="#EF4444" />
+                                    <AppText style={{ fontWeight: 'bold', color: '#EF4444', fontSize: 13, marginLeft: 2 }}>Engelle</AppText>
                                 </TouchableOpacity>
                             </View>
 
                             <TouchableOpacity 
-                                style={[styles.actionBtn, { backgroundColor: theme.primary + '11', borderColor: theme.primary, borderWidth: 1, marginBottom: 40, width: '80%', alignSelf: 'center', justifyContent: 'center' }]} 
+                                style={[styles.actionBtn, { backgroundColor: theme.primary + '11', borderColor: theme.primary, borderWidth: 1, marginBottom: 30, width: '90%', alignSelf: 'center', justifyContent: 'center' }]} 
                                 onPress={() => selectedUser && handleColabRequest(selectedUser)}
                             >
                                 <Clock size={20} color={theme.primary} />
                                 <AppText style={{ fontWeight: 'bold', color: theme.primary }}>Birlikte Çalışma İsteği Gönder</AppText>
                             </TouchableOpacity>
 
-                            <TouchableOpacity style={[styles.actionBtn, { backgroundColor: 'rgba(239, 68, 68, 0.1)', borderColor: '#EF4444', borderWidth: 1, marginTop: 40, width: '80%', alignSelf: 'center' }]} onPress={() => selectedUser && handleBlockUser(selectedUser)}>
-                                <Ban size={20} color="#EF4444" />
-                                <AppText style={{ fontWeight: 'bold', color: '#EF4444' }}>Kullanıcıyı Engelle</AppText>
-                            </TouchableOpacity>
+                            {/* Sütun Grafik İstatistik Kartı */}
+                            <View style={[styles.statsContainer, { backgroundColor: theme.card, borderColor: theme.border, width: '90%', alignSelf: 'center', padding: 20, elevation: 1 }]}>
+                                <AppText style={{ fontSize: 16, fontWeight: 'bold', color: theme.text, marginBottom: 5 }}>Haftalık Çalışma Saatleri</AppText>
+                                
+                                {statsLoadingSec ? (
+                                    <ActivityIndicator style={{ padding: 20 }} color={theme.primary} />
+                                ) : (
+                                    <>
+                                        {(() => {
+                                            const todayObj = new Date();
+                                            const dayOfWeek = todayObj.getDay();
+                                            const distToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+                                            const monday = new Date(todayObj);
+                                            monday.setDate(todayObj.getDate() + distToMonday);
+                                            const getStr = (d: Date) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+
+                                            const weekDays = [
+                                                { label: 'Pazartesi', dateStr: getStr(new Date(monday.getTime() + 0*86400000)) },
+                                                { label: 'Salı', dateStr: getStr(new Date(monday.getTime() + 1*86400000)) },
+                                                { label: 'Çarşamba', dateStr: getStr(new Date(monday.getTime() + 2*86400000)) },
+                                                { label: 'Perşembe', dateStr: getStr(new Date(monday.getTime() + 3*86400000)) },
+                                                { label: 'Cuma', dateStr: getStr(new Date(monday.getTime() + 4*86400000)) },
+                                                { label: 'Cumartesi', dateStr: getStr(new Date(monday.getTime() + 5*86400000)) },
+                                                { label: 'Pazar', dateStr: getStr(new Date(monday.getTime() + 6*86400000)) }
+                                            ];
+
+                                            const listData = weekDays.map(dayInfo => {
+                                                const record = selectedUserStats.find(s => s.id === dayInfo.dateStr);
+                                                let totalMins = 0;
+                                                if (record && record.totalMinutes) {
+                                                    totalMins = record.totalMinutes;
+                                                }
+                                                return { ...dayInfo, totalMins };
+                                            });
+
+                                            return (
+                                                <View style={{ marginTop: 15, paddingHorizontal: 5 }}>
+                                                    {listData.map((d, index) => {
+                                                        const h = Math.floor(d.totalMins / 60);
+                                                        const m = d.totalMins % 60;
+                                                        const isToday = getStr(todayObj) === d.dateStr;
+
+                                                        return (
+                                                            <View key={index} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: index === listData.length - 1 ? 0 : 1, borderBottomColor: theme.border }}>
+                                                                <AppText style={{ fontSize: 16, color: isToday ? theme.primary : theme.text, fontWeight: isToday ? 'bold' : '500' }}>
+                                                                    {d.label}:
+                                                                </AppText>
+                                                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                                                    <AppText style={{ fontSize: 16, fontWeight: 'bold', color: theme.text }}>{h}</AppText>
+                                                                    <AppText style={{ fontSize: 14, color: theme.icon, marginLeft: 4, marginRight: 8 }}>saat</AppText>
+                                                                    <AppText style={{ fontSize: 16, fontWeight: 'bold', color: theme.text }}>{m}</AppText>
+                                                                    <AppText style={{ fontSize: 14, color: theme.icon, marginLeft: 4 }}>dakika</AppText>
+                                                                </View>
+                                                            </View>
+                                                        );
+                                                    })}
+                                                </View>
+                                            );
+                                        })()}
+                                    </>
+                                )}
+                            </View>
                         </ScrollView>
                     </View>
                 )
@@ -658,5 +816,6 @@ const styles = StyleSheet.create({
     searchContainer: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 10, borderRadius: 12, borderWidth: 1, marginBottom: 20, gap: 10 },
     searchInput: { flex: 1, fontSize: 16 },
     actionBtnSmall: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, gap: 4 },
+    smallActionBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 12, borderRadius: 12 },
     requestActionBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, justifyContent: 'center', alignItems: 'center' }
 });

@@ -68,7 +68,10 @@ export const signInWithGoogle = async () => {
         await setDoc(userDocRef, {
             uid: userCredential.user.uid,
             email: userCredential.user.email,
+            username: userCredential.user.displayName,
             displayName: userCredential.user.displayName,
+            friends: [],
+            blockedUsers: [],
             totalFlora: 100,
             totalFocusTime: 0,
             createdAt: serverTimestamp(),

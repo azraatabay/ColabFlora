@@ -4,7 +4,8 @@ import {
     setDoc, 
     deleteDoc, 
     updateDoc, 
-    arrayUnion, 
+    arrayUnion,
+    arrayRemove, 
     query, 
     where, 
     orderBy, 
@@ -23,46 +24,62 @@ export interface UserStats {
 }
 
 export const socialService = {
-    // Friendships
+    // Friend Requests
     async sendFriendRequest(targetUid: string) {
         if (!auth.currentUser) return;
         const currentUid = auth.currentUser.uid;
-        const combinedId = [currentUid, targetUid].sort().join('_');
 
         try {
-            // Kontrol Mekanizması: Zaten bir arkadaşlık dokümanı var mı?
-            const friendDoc = await getDoc(doc(db, 'friendships', combinedId));
-            if (friendDoc.exists()) {
-                const status = friendDoc.data().status;
-                if (status === 'pending') {
-                    throw new Error('Zaten bekleyen bir arkadaşlık isteği var.');
-                } else if (status === 'accepted') {
-                    throw new Error('Bu kullanıcı ile zaten arkadaşsınız.');
-                }
+            const q1 = query(collection(db, 'friendships'), where('senderId', '==', currentUid), where('receiverId', '==', targetUid));
+            const q2 = query(collection(db, 'friendships'), where('senderId', '==', targetUid), where('receiverId', '==', currentUid));
+            
+            const [snap1, snap2] = await Promise.all([getDocs(q1), getDocs(q2)]);
+            
+            let existingDoc = null;
+            if (!snap1.empty) existingDoc = snap1.docs[0];
+            else if (!snap2.empty) existingDoc = snap2.docs[0];
+
+            if (existingDoc) {
+                const status = existingDoc.data().status;
+                if (status === 'accepted') throw new Error('Bu kullanıcı ile zaten arkadaşsınız.');
+                if (status === 'pending') throw new Error('Zaten bekleyen bir arkadaşlık isteği var.');
             }
 
-            // Benzersiz ID ve Veri Yapısı ile oluştur
-            await setDoc(doc(db, 'friendships', combinedId), {
-                users: [currentUid, targetUid],
-                status: 'pending',
+            // İstek At
+            const friendshipId = `${currentUid}_${targetUid}`;
+            await setDoc(doc(db, 'friendships', friendshipId), {
                 senderId: currentUid,
-                timestamp: serverTimestamp()
+                receiverId: targetUid,
+                status: 'pending',
+                createdAt: serverTimestamp()
             });
         } catch (error) {
-            // Hata Yönetimi: Konsola detaylıca yazdır
             console.error("sendFriendRequest Hatası:", error);
             throw error;
         }
     },
 
-    async acceptFriend(friendshipId: string) {
-        await updateDoc(doc(db, 'friendships', friendshipId), {
+    async acceptFriendRequest(requestId: string, senderId: string) {
+        if (!auth.currentUser) return;
+        await updateDoc(doc(db, 'friendships', requestId), {
             status: 'accepted'
         });
     },
 
-    async removeFriend(friendshipId: string) {
-        await deleteDoc(doc(db, 'friendships', friendshipId));
+    async declineFriendRequest(requestId: string) {
+        await deleteDoc(doc(db, 'friendships', requestId));
+    },
+
+    async removeFriend(targetUid: string) {
+        if (!auth.currentUser) return;
+        const currentUid = auth.currentUser.uid;
+        
+        const q1 = query(collection(db, 'friendships'), where('senderId', '==', currentUid), where('receiverId', '==', targetUid));
+        const q2 = query(collection(db, 'friendships'), where('senderId', '==', targetUid), where('receiverId', '==', currentUid));
+        
+        const [snap1, snap2] = await Promise.all([getDocs(q1), getDocs(q2)]);
+        snap1.docs.forEach(d => deleteDoc(d.ref));
+        snap2.docs.forEach(d => deleteDoc(d.ref));
     },
 
     // Blocking
@@ -70,14 +87,18 @@ export const socialService = {
         if (!auth.currentUser) return;
         const currentUid = auth.currentUser.uid;
 
-        // Add to blockedUsers list
+        // Birlikteki aktif arkadaşlık bağlantılarını yok et
+        const q1 = query(collection(db, 'friendships'), where('senderId', '==', currentUid), where('receiverId', '==', targetUid));
+        const q2 = query(collection(db, 'friendships'), where('senderId', '==', targetUid), where('receiverId', '==', currentUid));
+        
+        const [snap1, snap2] = await Promise.all([getDocs(q1), getDocs(q2)]);
+        snap1.docs.forEach(d => deleteDoc(d.ref));
+        snap2.docs.forEach(d => deleteDoc(d.ref));
+
+        // Sadece current kullanıcının blockedUsers dizisine ekle
         await updateDoc(doc(db, 'users', currentUid), {
             blockedUsers: arrayUnion(targetUid)
         });
-
-        // Also remove friendship if exists
-        const combinedId = [currentUid, targetUid].sort().join('_');
-        await deleteDoc(doc(db, 'friendships', combinedId));
     },
 
     // Messaging

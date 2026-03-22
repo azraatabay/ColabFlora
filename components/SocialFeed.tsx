@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
-import { StyleSheet, View, TouchableOpacity, FlatList, TextInput, KeyboardAvoidingView, Platform, Image, ActivityIndicator, Alert } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, FlatList, TextInput, KeyboardAvoidingView, Platform, Image, ActivityIndicator, Alert, Linking } from 'react-native';
 import { Heart, MessageCircle, Send, PlusCircle, Camera, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Colors } from '@/constants/theme';
@@ -157,7 +157,14 @@ export function SocialFeed({ roomId }: { roomId?: string }) {
             // Request permission
             const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
             if (status !== 'granted') {
-                Alert.alert('İzin Gerekli', 'Fotoğraf eklemek için galeri erişim izni vermeniz gerekiyor.');
+                Alert.alert(
+                    "Galeri İzni Gerekli",
+                    "Fotoğraf paylaşabilmek için cihaz ayarlarından galeri erişimine izin vermeniz gerekiyor.",
+                    [
+                        { text: "İptal", style: "cancel" },
+                        { text: "Ayarları Aç", onPress: () => Linking.openSettings() }
+                    ]
+                );
                 setIsPickingImage(false);
                 return;
             }

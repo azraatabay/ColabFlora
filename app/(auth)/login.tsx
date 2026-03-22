@@ -445,6 +445,8 @@ const styles = StyleSheet.create({
         fontSize: 15,
         color: COLORS.textDark,
         marginBottom: 16,
+        letterSpacing: 0,
+        fontFamily: Platform.OS === 'ios' ? 'System' : 'sans-serif',
     },
     passwordContainer: {
         flexDirection: 'row',
@@ -622,6 +624,8 @@ const styles = StyleSheet.create({
         fontSize: 15,
         color: COLORS.textDark,
         marginBottom: 20,
+        letterSpacing: 0,
+        fontFamily: Platform.OS === 'ios' ? 'System' : 'sans-serif',
     },
     modalButtons: {
         flexDirection: 'row',

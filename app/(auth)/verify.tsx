@@ -97,27 +97,22 @@ export default function VerifyScreen() {
 
     const handleOpenEmailApp = async () => {
         try {
-            const canOpen = await Linking.canOpenURL(emailApp.url);
-            if (canOpen) {
-                await Linking.openURL(emailApp.url);
-            } else {
-                const webFallbacks: { [key: string]: string } = {
-                    'gmail.com': 'https://mail.google.com',
-                    'outlook.com': 'https://outlook.live.com',
-                    'hotmail.com': 'https://outlook.live.com',
-                    'live.com': 'https://outlook.live.com',
-                    'yahoo.com': 'https://mail.yahoo.com',
-                };
-                const domain = email?.split('@')[1]?.toLowerCase() || '';
-                const fallbackUrl = webFallbacks[domain];
-                if (fallbackUrl) {
-                    await Linking.openURL(fallbackUrl);
+            if (Platform.OS === 'ios') {
+                const gmailUrl = 'googlegmail://';
+                const defaultMailUrl = 'message://';
+                
+                const canOpenGmail = await Linking.canOpenURL(gmailUrl);
+                if (canOpenGmail) {
+                    await Linking.openURL(gmailUrl);
                 } else {
-                    await Linking.openURL('mailto:');
+                    await Linking.openURL(defaultMailUrl);
                 }
+            } else {
+                // Android için
+                await Linking.openURL('mailto:');
             }
         } catch (error) {
-            Alert.alert('Hata', 'E-posta uygulamas\u0131 a\u00e7\u0131lamad\u0131. L\u00fctfen e-posta uygulaman\u0131z\u0131 manuel olarak a\u00e7\u0131n.');
+            Alert.alert('Hata', 'E-posta uygulaması açılamadı. Lütfen e-posta uygulamanızı manuel olarak açın.');
         }
     };
 

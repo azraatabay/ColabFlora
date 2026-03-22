@@ -159,44 +159,52 @@ export const useSocialStore = create<SocialState>((set, get) => ({
 
         get().cleanupListeners();
 
-        // 1. Listen to Friends
-        const friendsQuery = query(
-            collection(db, 'friendships'),
-            where('users', 'array-contains', uid),
-            where('status', '==', 'accepted')
-        );
-
-        const unsubFriends = onSnapshot(friendsQuery, async (snapshot) => {
-            const friendProfiles: Friend[] = [];
-            for (const docSnap of snapshot.docs) {
+        // 1. Listen to Current User's Document for Blocked Users
+        const userDocRef = doc(db, 'users', uid);
+        const unsubUser = onSnapshot(userDocRef, (docSnap) => {
+            if (docSnap.exists()) {
                 const data = docSnap.data();
-                const friendUid = data.users.find((id: string) => id !== uid);
-                
-                // Fetch basic user profile for the friend
-                const userDoc = await getDoc(doc(db, 'users', friendUid));
-                if (userDoc.exists()) {
+                set({ blockedUsers: data.blockedUsers || [] });
+            }
+        }, (error) => {
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
+        });
+
+        // 2. Listen to friendships where user is sender
+        const sentFriendsQuery = query(collection(db, 'friendships'), where('senderId', '==', uid), where('status', '==', 'accepted'));
+        // 3. Listen to friendships where user is receiver
+        const receivedFriendsQuery = query(collection(db, 'friendships'), where('receiverId', '==', uid), where('status', '==', 'accepted'));
+
+        let sentIds: string[] = [];
+        let receivedIds: string[] = [];
+
+        const fetchFriendProfiles = async () => {
+            const allFriendIds = Array.from(new Set([...sentIds, ...receivedIds]));
+            const friendProfiles: Friend[] = [];
+            for (const friendUid of allFriendIds) {
+                const friendUserDoc = await getDoc(doc(db, 'users', friendUid));
+                if (friendUserDoc.exists()) {
                     friendProfiles.push({
-                        id: docSnap.id, // Friendship ID
-                        name: userDoc.data().username || 'Kullanıcı',
-                        avatarUrl: userDoc.data().profileImageUrl
+                        id: friendUid,
+                        name: friendUserDoc.data().username || 'Kullanıcı',
+                        avatarUrl: friendUserDoc.data().profileImageUrl
                     });
                 }
             }
             set({ friends: friendProfiles });
-        }, (error) => {
-            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
-        });
+        };
 
-        // 2. Listen to User's Blocked List
-        const unsubUser = onSnapshot(doc(db, 'users', uid), (docSnap) => {
-            if (docSnap.exists()) {
-                set({ blockedUsers: docSnap.data().blockedUsers || [] });
-            }
-        }, (error) => {
-            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
-        });
+        const unsubSent = onSnapshot(sentFriendsQuery, (snap) => {
+            sentIds = snap.docs.map(doc => doc.data().receiverId);
+            fetchFriendProfiles();
+        }, (error) => console.log(error.message));
 
-        set({ socialSubscriptions: [unsubFriends, unsubUser] });
+        const unsubReceived = onSnapshot(receivedFriendsQuery, (snap) => {
+            receivedIds = snap.docs.map(doc => doc.data().senderId);
+            fetchFriendProfiles();
+        }, (error) => console.log(error.message));
+
+        set({ socialSubscriptions: [unsubUser, unsubSent, unsubReceived] });
     },
 
     cleanupListeners: () => {

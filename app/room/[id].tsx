@@ -1,12 +1,12 @@
 import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
-import { StyleSheet, View, TouchableOpacity, FlatList, Alert, ImageBackground, Image, TextInput, KeyboardAvoidingView, Platform, LayoutAnimation, UIManager, ScrollView, Modal, Dimensions } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, FlatList, Alert, ImageBackground, Image, TextInput, KeyboardAvoidingView, Platform, LayoutAnimation, UIManager, ScrollView, Modal, Dimensions, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Users, Play, ChevronUp, ChevronDown, MessageSquare, Sprout, Award, Send, Lock, Plus, ShoppingBag, Package, Droplets, X, CheckCircle2, ChevronLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useSocialStore, RoomUser, SharedPlant } from '@/store/useSocialStore';
-import { doc, collection, onSnapshot, addDoc, updateDoc, increment, serverTimestamp, setDoc, deleteDoc, query, orderBy, where, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { doc, collection, onSnapshot, addDoc, updateDoc, increment, serverTimestamp, setDoc, deleteDoc, query, orderBy, where, arrayUnion, arrayRemove, getDocs } from 'firebase/firestore';
 import { db, auth } from '@/firebaseConfig';
 import { useEconomyStore } from '@/store/useEconomyStore';
 import { AppText } from '@/components/AppText';
@@ -77,17 +77,19 @@ interface MemberRowProps {
     onWorkTogether: (userId: string, userName: string) => void;
     currentUid: string;
     theme: typeof Colors.light;
+    isMember: boolean;
+    onProfilePress: (userId: string) => void;
 }
 
-const MemberRow = React.memo(({ item, isExpanded, onToggle, onWorkTogether, currentUid, theme }: MemberRowProps) => {
+const MemberRow = React.memo(({ item, isExpanded, onToggle, onWorkTogether, currentUid, theme, isMember, onProfilePress }: MemberRowProps) => {
     // If privacy is not explicitly false, assume it is true (visible)
     const canViewGoals = item.privacyGoalsVisible !== false;
     const hasGoals = item.tasks && item.tasks.length > 0;
 
     return (
         <View style={[styles.userCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <TouchableOpacity style={styles.userCardInner} onPress={() => onToggle(item.id)} activeOpacity={0.7}>
-                <View style={styles.userInfo}>
+            <View style={styles.userCardInner}>
+                <TouchableOpacity style={styles.userInfo} onPress={() => onProfilePress(item.id)} activeOpacity={0.7}>
                     <View style={[styles.avatar, { backgroundColor: theme.primary }]}>
                         <AppText style={styles.avatarText}>{item.name.charAt(0)}</AppText>
                     </View>
@@ -96,19 +98,21 @@ const MemberRow = React.memo(({ item, isExpanded, onToggle, onWorkTogether, curr
                             {item.name} {item.id === currentUid && '(Sen)'}
                         </AppText>
                         <AppText style={[styles.workMinutes, { color: theme.icon }]}>
-                            Bugün: {item.workMinutes || 0} dk {item.isFocusing ? ' · 🎯 Odaklanıyor' : ''}
+                            Bugün: {item.workMinutes >= 60 ? `${Math.floor(item.workMinutes / 60)} saat ${item.workMinutes % 60} dk` : `${item.workMinutes || 0} dk`} {item.isFocusing ? ' · 🎯 Odaklanıyor' : ''}
                         </AppText>
                     </View>
-                </View>
+                </TouchableOpacity>
                 <View style={styles.userActions}>
-                    {item.id !== currentUid && (
+                    {item.id !== currentUid && isMember && (
                         <TouchableOpacity style={[styles.actionButton, { backgroundColor: theme.primary }]} onPress={() => onWorkTogether(item.id, item.name)}>
                             <Play size={20} color="#000" />
                         </TouchableOpacity>
                     )}
-                    {isExpanded ? <ChevronUp size={20} color={theme.icon} /> : <ChevronDown size={20} color={theme.icon} />}
+                    <TouchableOpacity onPress={() => onToggle(item.id)} style={{ padding: 10 }}>
+                        {isExpanded ? <ChevronUp size={20} color={theme.icon} /> : <ChevronDown size={20} color={theme.icon} />}
+                    </TouchableOpacity>
                 </View>
-            </TouchableOpacity>
+            </View>
             {isExpanded && (
                 <View style={[styles.goalsPanel, { backgroundColor: theme.background, borderTopColor: theme.border }]}>
                     {canViewGoals ? (
@@ -154,13 +158,57 @@ export default function RoomDetailScreen() {
 
     const [room, setRoom] = useState<any>(null);
     const [members, setMembers] = useState<any[]>([]);
+    const [membersLoading, setMembersLoading] = useState(true);
     const [groupMessages, setGroupMessages] = useState<any[]>([]);
+
+    const isMember = useMemo(() => {
+        if (!room || !room.members || !currentUid) return false;
+        return room.members.includes(currentUid);
+    }, [room?.members, currentUid]);
+
+    // Handle Session Join/Leave
+    useEffect(() => {
+        if (!isMember || !id || !currentUid) return;
+
+        const roomId = id as string;
+        let isSessionJoined = false;
+
+        const joinSession = async () => {
+            try {
+                const privacyVisible = useSocialStore.getState().privacyGoalsVisible;
+                const myMemberRef = doc(db, 'rooms', roomId, 'members', currentUid);
+                await setDoc(myMemberRef, {
+                    name: currentName,
+                    workMinutes: 0,
+                    tasks: useSocialStore.getState().tasks || [],
+                    isFocusing: false,
+                    privacyGoalsVisible: privacyVisible,
+                    joinedAt: serverTimestamp()
+                }, { merge: true });
+
+                isSessionJoined = true;
+                useSocialStore.setState({ activeRoomId: roomId });
+            } catch(e) { console.error("Error joining session:", e); }
+        };
+
+        joinSession();
+
+        return () => {
+            const leaveSession = async () => {
+                if (!isSessionJoined) return;
+                try {
+                    useSocialStore.setState({ activeRoomId: null });
+                    await deleteDoc(doc(db, 'rooms', roomId, 'members', currentUid));
+                } catch(e) { console.error("Error leaving session:", e); }
+            };
+            leaveSession();
+        };
+    }, [isMember, id, currentUid, currentName]);
 
     useEffect(() => {
         if (!id || !auth.currentUser) return;
 
         const roomId = id as string;
-        const uid = auth.currentUser.uid;
 
         // 1. Room Data
         const roomRef = doc(db, 'rooms', roomId);
@@ -168,15 +216,6 @@ export default function RoomDetailScreen() {
             if (docSnap.exists()) {
                 setRoom({ id: docSnap.id, ...docSnap.data() });
             }
-        }, (error) => {
-            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
-        });
-
-        // 2. Members & Their Real-time Tasks
-        const membersRef = collection(db, 'rooms', roomId, 'members');
-        const unsubMembers = onSnapshot(membersRef, (snapshot) => {
-            const m = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-            setMembers(m);
         }, (error) => {
             console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
@@ -191,55 +230,63 @@ export default function RoomDetailScreen() {
             console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
 
-        // Join room
-        let isJoined = false;
-        const joinRoom = async () => {
-            try {
-                if (!auth.currentUser) return;
-                const privacyVisible = useSocialStore.getState().privacyGoalsVisible;
-                const myMemberRef = doc(membersRef, auth.currentUser.uid);
-                await setDoc(myMemberRef, {
-                    name: auth.currentUser.displayName || 'Kullanıcı',
-                    workMinutes: 0,
-                    tasks: useSocialStore.getState().tasks || [],
-                    isFocusing: false,
-                    privacyGoalsVisible: privacyVisible,
-                    joinedAt: serverTimestamp()
-                }, { merge: true });
-
-                // Add uid to room's members array
-                await updateDoc(doc(db, 'rooms', roomId), {
-                    members: arrayUnion(auth.currentUser.uid)
-                });
-
-                isJoined = true;
-                useSocialStore.setState({ activeRoomId: roomId });
-            } catch(e) { 
-                console.error("Error joining:", e); 
-            }
-        };
-        joinRoom();
-
         return () => {
             unsubRoom();
-            unsubMembers();
             unsubMessages();
-            const leaveRoom = async () => {
-                if (!isJoined || !auth.currentUser) return;
-                try {
-                    const currentId = auth.currentUser.uid;
-                    useSocialStore.setState({ activeRoomId: null });
-                    await deleteDoc(doc(db, 'rooms', roomId, 'members', currentId));
-                    
-                    // Remove uid from room's members array
-                    await updateDoc(doc(db, 'rooms', roomId), {
-                        members: arrayRemove(currentId)
-                    });
-                } catch(e) { console.error("Error leaving:", e); }
-            };
-            leaveRoom();
         };
     }, [id, currentUser]);
+
+    // 2. Members from Global Users Collection
+    useEffect(() => {
+        if (!room?.members || room.members.length === 0) {
+            setMembers([]);
+            setMembersLoading(false);
+            return;
+        }
+
+        const chunkArray = (arr: any[], size: number) => {
+            return Array.from({ length: Math.ceil(arr.length / size) }, (v, i) =>
+                arr.slice(i * size, i * size + size)
+            );
+        };
+
+        const chunks = chunkArray(room.members, 10);
+        const unsubs: (() => void)[] = [];
+        let allMembersMap = new Map();
+
+        setMembersLoading(true);
+
+        try {
+            chunks.forEach((chunk) => {
+                const qUsers = query(collection(db, 'users'), where('__name__', 'in', chunk));
+                const unsub = onSnapshot(qUsers, (snapshot) => {
+                    snapshot.docs.forEach(docSnap => {
+                        const data = docSnap.data();
+                        allMembersMap.set(docSnap.id, {
+                            id: docSnap.id,
+                            name: data.username || data.displayName || 'Kullanıcı',
+                            workMinutes: data.dailyFocusTime || 0,
+                            isFocusing: false,
+                            privacyGoalsVisible: data.privacyGoalsVisible !== false
+                        });
+                    });
+                    setMembers(Array.from(allMembersMap.values()));
+                    setMembersLoading(false);
+                }, (error) => {
+                    console.error("Üye profilleri çekme hatası:", error);
+                    setMembersLoading(false);
+                });
+                unsubs.push(unsub);
+            });
+        } catch (error) {
+            console.error("Üye profilleri çekme hatası:", error);
+            setMembersLoading(false);
+        }
+
+        return () => {
+            unsubs.forEach(unsub => unsub());
+        };
+    }, [room?.members]);
 
     // Enhanced Members State with real-time tasks
     const [enhancedMembers, setEnhancedMembers] = useState<any[]>([]);
@@ -434,6 +481,37 @@ export default function RoomDetailScreen() {
         setSelectedPlant(null);
     }, [id, room, userWater, currentUid, currentName]);
 
+    const handleJoinRoom = useCallback(async () => {
+        if (!auth.currentUser || !room || !id) return;
+        
+        const currentMembersCount = room.members?.length || 0;
+        if (currentMembersCount >= 25) {
+            Alert.alert('Kapasite Dolu', 'Bu oda maksimum 25 kişilik kapasiteye ulaşmıştır.');
+            return;
+        }
+
+        try {
+            const qMyRooms = query(
+                collection(db, 'rooms'),
+                where('members', 'array-contains', currentUid)
+            );
+            const snapshot = await getDocs(qMyRooms);
+            if (snapshot.size >= 5) {
+                Alert.alert('Hata', 'En fazla 5 odaya katılabilirsiniz.');
+                return;
+            }
+
+            await updateDoc(doc(db, 'rooms', id as string), {
+                members: arrayUnion(currentUid)
+            });
+            
+            Alert.alert('Başarılı', 'Odaya başarıyla katıldınız!');
+        } catch (error) {
+            console.error('Error joining room manually:', error);
+            Alert.alert('Hata', 'Odaya katılırken bir sorun oluştu.');
+        }
+    }, [room, id, currentUid]);
+
     if (!room) {
         return (
             <View style={[styles.container, { backgroundColor: theme.background, justifyContent: 'center' }]}>
@@ -443,7 +521,7 @@ export default function RoomDetailScreen() {
     }
 
     const renderMemberItem = ({ item }: { item: RoomUser }) => (
-        <MemberRow item={item} isExpanded={expandedUserId === item.id} onToggle={handleToggleExpand} onWorkTogether={handleWorkTogether} currentUid={currentUid} theme={theme} />
+        <MemberRow item={item} isExpanded={expandedUserId === item.id} onToggle={handleToggleExpand} onWorkTogether={handleWorkTogether} currentUid={currentUid} theme={theme} isMember={isMember} onProfilePress={(userId) => router.push(`/profile/${userId}` as any)} />
     );
 
     // Number of empty slots available (max 6 total slots minus existing plants)
@@ -465,14 +543,41 @@ export default function RoomDetailScreen() {
                     </View>
                     <View style={styles.activeUsersBadge}>
                         <Users size={16} color={theme.primary} style={{ marginRight: 5 }} />
-                        <AppText style={[styles.activeUsersText, { color: theme.text }]}>{enhancedMembers.length} Kişi</AppText>
+                        <AppText style={[styles.activeUsersText, { color: theme.text }]}>{room.members?.length || 0} Kişi</AppText>
                     </View>
                 </View>
             )}
 
             {/* ===================== MEMBERS TAB ===================== */}
             {activeTab === 'main' && (
-                <FlatList data={enhancedMembers} keyExtractor={item => item.id} contentContainerStyle={styles.listContainer} renderItem={renderMemberItem} extraData={expandedUserId} />
+                membersLoading ? (
+                    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+                        <ActivityIndicator size="large" color={theme.primary} />
+                        <AppText style={{ color: theme.icon, marginTop: 15 }}>Üyeler yükleniyor...</AppText>
+                    </View>
+                ) : (
+                    <FlatList
+                        data={enhancedMembers}
+                        keyExtractor={item => item.id}
+                        contentContainerStyle={styles.listContainer}
+                        renderItem={renderMemberItem}
+                        extraData={expandedUserId}
+                        ListHeaderComponent={
+                            <View style={[styles.descriptionBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                                <AppText style={[styles.descriptionLabel, { color: theme.tint }]}>Açıklama</AppText>
+                                <AppText style={[styles.descriptionText, { color: room.description ? theme.text : theme.icon }]}>
+                                    {room.description || 'Bu odanın açıklaması bulunmuyor.'}
+                                </AppText>
+                            </View>
+                        }
+                        ListEmptyComponent={
+                            <View style={[styles.emptyMembersBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                                <AppText style={styles.emptyMembersIcon}>👥</AppText>
+                                <AppText style={[styles.emptyMembersText, { color: theme.icon }]}>Bu odada henüz kimse yok.</AppText>
+                            </View>
+                        }
+                    />
+                )
             )}
 
             {/* ===================== GARDEN TAB ===================== */}
@@ -690,13 +795,28 @@ export default function RoomDetailScreen() {
                 </View>
             </Modal>
 
-            {/* Bottom Menu Trigger */}
-            <TouchableOpacity style={[styles.menuToggle, { backgroundColor: theme.primary, elevation: isMenuOpen ? 0 : 5 }]} onPress={() => setIsMenuOpen(!isMenuOpen)}>
-                {isMenuOpen ? <ChevronDown color="#000" size={24} /> : <ChevronUp color="#000" size={24} />}
-                <AppText style={{ color: '#000', fontWeight: 'bold', marginLeft: 8 }}>Oda Menüsü</AppText>
-            </TouchableOpacity>
+            {/* ===================== GUEST MODE BUTTON ===================== */}
+            {!isMember && (
+                <View style={{ position: 'absolute', bottom: 30, left: 0, right: 0, alignItems: 'center' }}>
+                    <TouchableOpacity 
+                        style={{ backgroundColor: '#22c55e', paddingHorizontal: 40, paddingVertical: 18, borderRadius: 30, flexDirection: 'row', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 5, elevation: 8 }}
+                        onPress={handleJoinRoom}
+                    >
+                        <Users size={22} color="#FFF" style={{ marginRight: 10 }} />
+                        <AppText style={{ color: '#FFF', fontWeight: 'bold', fontSize: 18 }}>Odaya Katıl</AppText>
+                    </TouchableOpacity>
+                </View>
+            )}
 
-            {isMenuOpen && (
+            {/* Bottom Menu Trigger */}
+            {isMember && (
+                <TouchableOpacity style={[styles.menuToggle, { backgroundColor: theme.primary, elevation: isMenuOpen ? 0 : 5 }]} onPress={() => setIsMenuOpen(!isMenuOpen)}>
+                    {isMenuOpen ? <ChevronDown color="#000" size={24} /> : <ChevronUp color="#000" size={24} />}
+                    <AppText style={{ color: '#000', fontWeight: 'bold', marginLeft: 8 }}>Oda Menüsü</AppText>
+                </TouchableOpacity>
+            )}
+
+            {isMember && isMenuOpen && (
                 <View style={[styles.bottomSheet, { backgroundColor: theme.card, borderColor: theme.border }]}>
                     <TouchableOpacity style={styles.menuItem} onPress={() => { setActiveTab('main'); setIsMenuOpen(false); }}>
                         <Users size={20} color={theme.text} />
@@ -806,4 +926,11 @@ const styles = StyleSheet.create({
     seedRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, gap: 12 },
     seedName: { flex: 1, fontSize: 16, fontWeight: '500' },
     plantBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12 },
+    // Description & Empty Members
+    descriptionBox: { marginBottom: 16, padding: 16, borderRadius: 16, borderWidth: 1 },
+    descriptionLabel: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 },
+    descriptionText: { fontSize: 15, lineHeight: 22 },
+    emptyMembersBox: { padding: 24, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+    emptyMembersIcon: { fontSize: 36, marginBottom: 10 },
+    emptyMembersText: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
 });

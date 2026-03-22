@@ -5,7 +5,7 @@ import {
   sendEmailVerification,
 } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { auth } from '@/firebaseConfig';
+import { auth, db } from '@/firebaseConfig';
 import { getUsersRef } from './database';
 
 /**
@@ -48,20 +48,18 @@ export const registerUser = async (
   const user = userCredential.user;
   const uid = user.uid;
 
-  // 1. Kullan\u0131c\u0131 verisini Firestore'a yaz
-  const usersRef = getUsersRef();
-  const refinedDocRef = doc(usersRef, uid);
-  
-  await setDoc(refinedDocRef, {
+  // 1. Kullanıcı verisini Firestore'a yaz
+  await setDoc(doc(db, 'users', uid), {
     uid,
     username: username.trim().toLowerCase(),
     email: email.trim().toLowerCase(),
+    friends: [],
+    blockedUsers: [],
     totalFlora: 0,
     totalWater: 0,
     isVerified: false,
     ...(birthDate ? { birthDate } : {}),
     ...(phone ? { phone: phone.trim() } : {}),
-    // @ts-ignore
     createdAt: serverTimestamp(),
   });
 
