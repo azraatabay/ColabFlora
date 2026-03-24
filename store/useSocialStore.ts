@@ -9,6 +9,8 @@ import {
     query, 
     where, 
     getDoc,
+    addDoc,
+    deleteDoc,
     Unsubscribe
 } from 'firebase/firestore';
 import { socialService } from '../services/socialService';
@@ -85,6 +87,16 @@ export interface FeedPost {
     template?: 'focus' | 'water' | 'none';
 }
 
+export interface PomodoroRequest {
+    id: string;
+    senderId: string;
+    receiverId: string;
+    status: 'pending' | 'accepted' | 'declined';
+    duration: number;
+    startTime?: string;
+    senderName?: string;
+}
+
 interface SocialState {
     tasks: Task[];
     friends: Friend[];
@@ -95,6 +107,9 @@ interface SocialState {
     privacyGoalsVisible: boolean;
     isLoading: boolean;
     isRequesting: boolean; // Arkadaşlık isteği gönderilirken loading state
+
+    incomingPomodoroRequest: PomodoroRequest | null;
+    activePomodoroSession: PomodoroRequest | null;
 
     // Listeners
     socialSubscriptions: Unsubscribe[];
@@ -109,6 +124,11 @@ interface SocialState {
     sendFriendRequest: (targetUid: string) => Promise<boolean>;
     blockUser: (targetUid: string) => Promise<void>;
     unblockUser: (targetUid: string) => Promise<void>;
+
+    sendPomodoroRequest: (targetUid: string, duration: number) => Promise<boolean>;
+    acceptPomodoroRequest: (requestId: string) => Promise<void>;
+    declinePomodoroRequest: (requestId: string) => Promise<void>;
+    endPomodoroSession: (requestId: string) => Promise<void>;
 
     togglePrivacy: () => void;
     createRoom: (room: Omit<Room, 'id' | 'activeUsers' | 'users' | 'totalWater' | 'sharedPlants'>) => void;
@@ -145,6 +165,8 @@ export const useSocialStore = create<SocialState>((set, get) => ({
     privacyGoalsVisible: true,
     isLoading: false,
     isRequesting: false,
+    incomingPomodoroRequest: null,
+    activePomodoroSession: null,
     tasks: [],
     friends: [],
     blockedUsers: [],
@@ -204,7 +226,63 @@ export const useSocialStore = create<SocialState>((set, get) => ({
             fetchFriendProfiles();
         }, (error) => console.log(error.message));
 
-        set({ socialSubscriptions: [unsubUser, unsubSent, unsubReceived] });
+        // 4. Incoming Pomodoro Requests
+        const incomingPomodoroQuery = query(collection(db, 'pomodoro_requests'), where('receiverId', '==', uid), where('status', '==', 'pending'));
+        const unsubIncomingPomodoro = onSnapshot(incomingPomodoroQuery, async (snap) => {
+            if (!snap.empty) {
+                const req = snap.docs[0];
+                const data = req.data();
+                const senderDoc = await getDoc(doc(db, 'users', data.senderId));
+                set({ 
+                    incomingPomodoroRequest: { 
+                        id: req.id, 
+                        ...data, 
+                        senderName: senderDoc.exists() ? senderDoc.data().username || 'Bir arkadaşın' : 'Bir arkadaşın'
+                    } as PomodoroRequest 
+                });
+            } else {
+                set({ incomingPomodoroRequest: null });
+            }
+        }, (error) => console.log(error.message));
+
+        // 5. Active Pomodoro Session (Accepted requests where user is sender or receiver)
+        const sentPomodoroQuery = query(collection(db, 'pomodoro_requests'), where('senderId', '==', uid), where('status', '==', 'accepted'));
+        const receivedPomodoroQuery = query(collection(db, 'pomodoro_requests'), where('receiverId', '==', uid), where('status', '==', 'accepted'));
+
+        const handleActivePomodoro = (snap: any) => {
+            if (!snap.empty) {
+                const req = snap.docs[0];
+                set({ activePomodoroSession: { id: req.id, ...req.data() } as PomodoroRequest });
+            } else {
+                // If the session was deleted or status changed, we should probably clear it out.
+                // But we don't want to clear if the OTHER query is still active. 
+                // However, since a user is either sender OR receiver, if their query is empty, it's empty.
+            }
+        };
+
+        // We need a combined check to clear active session if both are empty
+        let isSentEmpty = true;
+        let isReceivedEmpty = true;
+
+        const checkAndClearActivePomodoro = () => {
+            if (isSentEmpty && isReceivedEmpty) {
+                set({ activePomodoroSession: null });
+            }
+        };
+
+        const unsubSentPomodoro = onSnapshot(sentPomodoroQuery, (snap) => {
+            isSentEmpty = snap.empty;
+            handleActivePomodoro(snap);
+            checkAndClearActivePomodoro();
+        }, (error) => console.log(error.message));
+
+        const unsubReceivedPomodoro = onSnapshot(receivedPomodoroQuery, (snap) => {
+            isReceivedEmpty = snap.empty;
+            handleActivePomodoro(snap);
+            checkAndClearActivePomodoro();
+        }, (error) => console.log(error.message));
+
+        set({ socialSubscriptions: [unsubUser, unsubSent, unsubReceived, unsubIncomingPomodoro, unsubSentPomodoro, unsubReceivedPomodoro] });
     },
 
     cleanupListeners: () => {
@@ -259,6 +337,50 @@ export const useSocialStore = create<SocialState>((set, get) => ({
 
     blockUser: async (targetUid) => {
         await socialService.blockUser(targetUid);
+    },
+
+    sendPomodoroRequest: async (targetUid: string, duration: number) => {
+        if (!auth.currentUser) return false;
+        try {
+            await addDoc(collection(db, 'pomodoro_requests'), {
+                senderId: auth.currentUser.uid,
+                receiverId: targetUid,
+                status: 'pending',
+                duration: duration
+            });
+            return true;
+        } catch (error) {
+            console.error("sendPomodoroRequest error:", error);
+            return false;
+        }
+    },
+    
+    acceptPomodoroRequest: async (requestId: string) => {
+        try {
+            await updateDoc(doc(db, 'pomodoro_requests', requestId), {
+                status: 'accepted',
+                startTime: new Date().toISOString()
+            });
+        } catch (error) {
+            console.error("acceptPomodoroRequest error:", error);
+        }
+    },
+
+    declinePomodoroRequest: async (requestId: string) => {
+        try {
+            await deleteDoc(doc(db, 'pomodoro_requests', requestId));
+        } catch (error) {
+            console.error("declinePomodoroRequest error:", error);
+        }
+    },
+
+    endPomodoroSession: async (requestId: string) => {
+        try {
+            await deleteDoc(doc(db, 'pomodoro_requests', requestId));
+            set({ activePomodoroSession: null });
+        } catch (error) {
+            console.error("endPomodoroSession error:", error);
+        }
     },
 
     unblockUser: async (targetUid) => {

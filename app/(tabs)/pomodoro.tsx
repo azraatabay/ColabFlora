@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { StyleSheet, View, TouchableOpacity, Alert, TextInput, Animated, Easing } from 'react-native';
-import { Play, Pause, RotateCcw, Plus, Minus, XSquare } from 'lucide-react-native';
+import { StyleSheet, View, TouchableOpacity, Alert, TextInput, Animated, Easing, Modal, FlatList, Image } from 'react-native';
+import { Play, Pause, RotateCcw, Plus, Minus, XSquare, Users } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useEconomyStore } from '@/store/useEconomyStore';
@@ -51,6 +51,21 @@ export default function PomodoroScreen() {
     const potentialFullReward = selectedMinutes + (selectedMinutes >= 40 ? 5 : 0);
 
     const activeRoomId = useSocialStore(state => state.activeRoomId);
+    
+    // --- SOCIAL POMODORO HOOKS ---
+    const activePomodoroSession = useSocialStore(state => state.activePomodoroSession);
+    const sendPomodoroRequest = useSocialStore(state => state.sendPomodoroRequest);
+    const endPomodoroSession = useSocialStore(state => state.endPomodoroSession);
+    const friends = useSocialStore(state => state.friends);
+    const [isFriendModalVisible, setIsFriendModalVisible] = useState(false);
+
+    // Auto-start when session arrives and it has a startTime
+    useEffect(() => {
+        if (activePomodoroSession?.startTime && !isActive) {
+            setSelectedMinutesString(activePomodoroSession.duration.toString());
+            setIsActive(true);
+        }
+    }, [activePomodoroSession]);
 
     useEffect(() => {
         if (!activeRoomId) return;
@@ -71,11 +86,18 @@ export default function PomodoroScreen() {
 
         if (isActive && timeLeft > 0) {
             interval = setInterval(() => {
-                setTimeLeft((prev) => prev - 1);
+                if (activePomodoroSession?.startTime) {
+                    const startMs = new Date(activePomodoroSession.startTime).getTime();
+                    const calculateTimeLeft = activePomodoroSession.duration * 60 - Math.floor((Date.now() - startMs) / 1000);
+                    setTimeLeft(calculateTimeLeft > 0 ? calculateTimeLeft : 0);
+                } else {
+                    setTimeLeft((prev) => prev - 1);
+                }
             }, 1000);
 
+            const duration = activePomodoroSession ? activePomodoroSession.duration : selectedMinutes;
             Animated.timing(animatedProgress, {
-                toValue: (timeLeft - 1) / (selectedMinutes * 60),
+                toValue: (timeLeft - 1) / (duration * 60),
                 duration: 1000,
                 easing: Easing.linear,
                 useNativeDriver: true,
@@ -88,17 +110,20 @@ export default function PomodoroScreen() {
                 const user = auth.currentUser;
                 if (user) {
                     try {
-                        await economyService.addFlora(user.uid, potentialFullReward);
+                        const earned = activePomodoroSession ? 
+                                       activePomodoroSession.duration + (activePomodoroSession.duration >= 40 ? 5 : 0) : 
+                                       potentialFullReward;
+                        await economyService.addFlora(user.uid, earned);
 
                         const userRef = doc(db, 'users', user.uid);
                         await updateDoc(userRef, {
-                            totalFocusTime: increment(selectedMinutes)
+                            totalFocusTime: increment(activePomodoroSession ? activePomodoroSession.duration : selectedMinutes)
                         });
 
                         const pomodorosRef = collection(db, 'users', user.uid, 'pomodoros');
                         await addDoc(pomodorosRef, {
-                            duration: selectedMinutes,
-                            earnedFlora: potentialFullReward,
+                            duration: activePomodoroSession ? activePomodoroSession.duration : selectedMinutes,
+                            earnedFlora: earned,
                             completedAt: serverTimestamp()
                         });
                     } catch (error) {
@@ -109,16 +134,20 @@ export default function PomodoroScreen() {
 
             savePomodoroToFirebase();
 
+            if (activePomodoroSession) {
+                endPomodoroSession(activePomodoroSession.id);
+            }
+
             Alert.alert(
                 "Tebrikler! 🎉",
-                `Çalışma tamamlandı! ${potentialFullReward} Flora kazandın. Şimdi tohum alabilir veya bitkilerini sulayabilirsin!`
+                `Çalışma tamamlandı! Şimdi tohum alabilir veya bitkilerini sulayabilirsin!`
             );
             setTimeLeft(selectedMinutes * 60);
             animatedProgress.setValue(1);
         }
 
         return () => clearInterval(interval);
-    }, [isActive, timeLeft, potentialFullReward, selectedMinutes, animatedProgress]);
+    }, [isActive, timeLeft, potentialFullReward, selectedMinutes, animatedProgress, activePomodoroSession]);
 
     const toggleTimer = () => setIsActive(!isActive);
 
@@ -164,10 +193,31 @@ export default function PomodoroScreen() {
                         }
                         // Sayaç sıfırlama
                         resetTimer();
+                        if (activePomodoroSession) {
+                            endPomodoroSession(activePomodoroSession.id);
+                        }
                     }
                 }
             ]
         );
+    };
+
+    const handleInviteFriend = () => {
+        if (selectedMinutes <= 0 || isNaN(selectedMinutes)) {
+            Alert.alert("Hata", "Lütfen geçerli bir süre seçin.");
+            return;
+        }
+        setIsFriendModalVisible(true);
+    };
+
+    const handleSendRequest = async (friendId: string) => {
+        const success = await sendPomodoroRequest(friendId, selectedMinutes);
+        if (success) {
+            Alert.alert("Başarılı", "İstek gönderildi! Arkadaşınızın onaylaması bekleniyor.");
+            setIsFriendModalVisible(false);
+        } else {
+            Alert.alert("Hata", "İstek gönderilemedi.");
+        }
     };
 
     const handleMinutesChange = (text: string) => {
@@ -267,6 +317,14 @@ export default function PomodoroScreen() {
                 </View>
             )}
 
+            {/* Friend Invite Button */}
+            {!isActive && (
+                <TouchableOpacity style={[styles.inviteButton, { backgroundColor: theme.border }]} onPress={handleInviteFriend}>
+                    <Users size={20} color={theme.text} style={{ marginRight: 8 }} />
+                    <AppText style={[styles.inviteText, { color: theme.text }]}>Arkadaşınla Çalış</AppText>
+                </TouchableOpacity>
+            )}
+
             <View style={styles.controlsRow}>
                 {isActive && (
                      <TouchableOpacity
@@ -295,6 +353,49 @@ export default function PomodoroScreen() {
             <AppText style={[styles.infoText, { color: theme.icon }]}>
                 Odaklandığınız her dakika 1 flora kazandırır.
             </AppText>
+
+            {/* Friends Modal */}
+            <Modal animationType="slide" transparent={true} visible={isFriendModalVisible}>
+                <View style={styles.modalOverlay}>
+                    <View style={[styles.modalView, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                        <View style={styles.modalHeader}>
+                            <AppText style={[styles.modalTitle, { color: theme.text }]}>Arkadaş Seç</AppText>
+                            <TouchableOpacity onPress={() => setIsFriendModalVisible(false)}>
+                                <XSquare size={24} color={theme.text} />
+                            </TouchableOpacity>
+                        </View>
+                        
+                        {friends.length === 0 ? (
+                            <AppText style={{ color: theme.icon, textAlign: 'center', marginVertical: 20 }}>
+                                Henüz ekli arkadaşın yok. Profilinden arkadaş ekleyebilirsin!
+                            </AppText>
+                        ) : (
+                            <FlatList
+                                data={friends}
+                                keyExtractor={item => item.id}
+                                renderItem={({ item }) => (
+                                    <View style={[styles.friendItem, { borderBottomColor: theme.border }]}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                            {item.avatarUrl ? (
+                                                <Image source={{ uri: item.avatarUrl }} style={styles.friendAvatar} />
+                                            ) : (
+                                                <View style={[styles.friendAvatar, { backgroundColor: theme.border }]} />
+                                            )}
+                                            <AppText style={{ color: theme.text, marginLeft: 15, fontSize: 16 }}>{item.name}</AppText>
+                                        </View>
+                                        <TouchableOpacity 
+                                            style={[styles.addBtn, { backgroundColor: theme.primary }]}
+                                            onPress={() => handleSendRequest(item.id)}
+                                        >
+                                            <Plus size={18} color="#000" />
+                                        </TouchableOpacity>
+                                    </View>
+                                )}
+                            />
+                        )}
+                    </View>
+                </View>
+            </Modal>
         </View>
     );
 }
@@ -382,5 +483,58 @@ const styles = StyleSheet.create({
         textAlign: 'center',
         fontSize: 16,
         paddingHorizontal: 20,
+    },
+    inviteButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 12,
+        paddingHorizontal: 20,
+        borderRadius: 20,
+        marginBottom: 30,
+    },
+    inviteText: {
+        fontSize: 16,
+        fontWeight: 'bold',
+    },
+    modalOverlay: { 
+        flex: 1, 
+        backgroundColor: 'rgba(0,0,0,0.5)', 
+        justifyContent: 'flex-end'
+    },
+    modalView: { 
+        width: '100%', 
+        height: '60%',
+        borderTopLeftRadius: 20, 
+        borderTopRightRadius: 20,
+        padding: 20, 
+        borderWidth: 1, 
+        borderBottomWidth: 0,
+    },
+    modalHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 20,
+    },
+    modalTitle: { 
+        fontSize: 18, 
+        fontWeight: 'bold' 
+    },
+    friendItem: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingVertical: 15,
+        borderBottomWidth: 1,
+    },
+    friendAvatar: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+    },
+    addBtn: {
+        padding: 8,
+        borderRadius: 12,
     }
 });

@@ -94,5 +94,12 @@ service cloud.firestore {
       allow create: if request.auth != null && request.auth.uid == request.resource.data.senderId;
       allow update, delete: if request.auth != null && (request.auth.uid == resource.data.senderId || request.auth.uid == resource.data.receiverId);
     }
+    
+    // 8. Pomodoro Requests
+    match /pomodoro_requests/{requestId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.senderId;
+      allow update, delete: if request.auth != null && (request.auth.uid == resource.data.senderId || request.auth.uid == resource.data.receiverId);
+    }
   }
 }

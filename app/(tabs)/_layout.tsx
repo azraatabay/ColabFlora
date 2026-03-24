@@ -1,15 +1,69 @@
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import React from 'react';
+import { View, Text, Modal, TouchableOpacity, StyleSheet } from 'react-native';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Calendar, Users, Clock, Flower, Store, User } from 'lucide-react-native';
+import { useSocialStore } from '@/store/useSocialStore';
+
+function IncomingPomodoroModal() {
+  const incomingPomodoroRequest = useSocialStore(state => state.incomingPomodoroRequest);
+  const acceptPomodoroRequest = useSocialStore(state => state.acceptPomodoroRequest);
+  const declinePomodoroRequest = useSocialStore(state => state.declinePomodoroRequest);
+  const router = useRouter();
+  const colorScheme = useColorScheme();
+  const theme = Colors[colorScheme ?? 'light'];
+
+  if (!incomingPomodoroRequest) return null;
+
+  const handleAccept = async () => {
+    await acceptPomodoroRequest(incomingPomodoroRequest.id);
+    router.push('/pomodoro' as any);
+  };
+
+  const handleDecline = async () => {
+    await declinePomodoroRequest(incomingPomodoroRequest.id);
+  };
+
+  return (
+    <Modal animationType="fade" transparent={true} visible={!!incomingPomodoroRequest}>
+      <View style={styles.modalOverlay}>
+        <View style={[styles.modalView, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <Text style={[styles.modalTitle, { color: theme.text }]}>Davet Geldi!</Text>
+          <Text style={[styles.modalText, { color: theme.text }]}>
+            {incomingPomodoroRequest.senderName} seni {incomingPomodoroRequest.duration} dakikalık bir çalışmaya davet ediyor.
+          </Text>
+          <View style={styles.modalButtons}>
+            <TouchableOpacity style={[styles.modalButton, { backgroundColor: theme.border }]} onPress={handleDecline}>
+              <Text style={[styles.modalButtonText, { color: theme.text }]}>Reddet</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.modalButton, { backgroundColor: theme.primary }]} onPress={handleAccept}>
+              <Text style={[styles.modalButtonText, { color: '#000' }]}>Kabul Et</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
+  modalView: { width: '85%', borderRadius: 20, padding: 20, borderWidth: 1, alignItems: 'center' },
+  modalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 15 },
+  modalText: { fontSize: 15, marginBottom: 20, textAlign: 'center' },
+  modalButtons: { flexDirection: 'row', justifyContent: 'space-between', gap: 15, width: '100%' },
+  modalButton: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
+  modalButtonText: { fontWeight: 'bold', fontSize: 16 }
+});
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
 
   return (
+    <>
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: Colors[colorScheme ?? 'light'].tint,
@@ -75,5 +129,7 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
+    <IncomingPomodoroModal />
+    </>
   );
 }
