@@ -355,9 +355,17 @@ export default function PomodoroScreen() {
             </AppText>
 
             {/* Friends Modal */}
-            <Modal animationType="slide" transparent={true} visible={isFriendModalVisible}>
-                <View style={styles.modalOverlay}>
-                    <View style={[styles.modalView, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Modal animationType="slide" transparent={true} visible={isFriendModalVisible} onRequestClose={() => setIsFriendModalVisible(false)}>
+                <TouchableOpacity 
+                    style={styles.modalOverlay}
+                    activeOpacity={1}
+                    onPress={() => setIsFriendModalVisible(false)}
+                >
+                    <TouchableOpacity 
+                        activeOpacity={1}
+                        style={[styles.modalView, { backgroundColor: theme.card, borderColor: theme.border }]}
+                        onPress={() => {}} 
+                    >
                         <View style={styles.modalHeader}>
                             <AppText style={[styles.modalTitle, { color: theme.text }]}>Arkadaş Seç</AppText>
                             <TouchableOpacity onPress={() => setIsFriendModalVisible(false)}>
@@ -393,8 +401,8 @@ export default function PomodoroScreen() {
                                 )}
                             />
                         )}
-                    </View>
-                </View>
+                    </TouchableOpacity>
+                </TouchableOpacity>
             </Modal>
         </View>
     );

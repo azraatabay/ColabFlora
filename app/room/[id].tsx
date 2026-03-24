@@ -699,8 +699,16 @@ export default function RoomDetailScreen() {
             {/* ===================== PLANT DETAIL MODAL ===================== */}
             <Modal visible={selectedPlant !== null} transparent animationType="slide" onRequestClose={() => setSelectedPlant(null)}>
                 {selectedPlant && (
-                    <View style={styles.modalOverlay}>
-                        <View style={[styles.modalSheet, { backgroundColor: theme.card }]}>
+                    <TouchableOpacity 
+                        style={styles.modalOverlay}
+                        activeOpacity={1}
+                        onPress={() => setSelectedPlant(null)}
+                    >
+                        <TouchableOpacity 
+                            activeOpacity={1}
+                            style={[styles.modalSheet, { backgroundColor: theme.card }]}
+                            onPress={() => {}}
+                        >
                             <TouchableOpacity style={styles.modalClose} onPress={() => setSelectedPlant(null)}>
                                 <X size={22} color={theme.text} />
                             </TouchableOpacity>
@@ -753,15 +761,23 @@ export default function RoomDetailScreen() {
                                     <AppText style={[styles.fullyGrownText, { color: theme.primary }]}>🌸 Tam Büyümüş!</AppText>
                                 </View>
                             )}
-                        </View>
-                    </View>
+                        </TouchableOpacity>
+                    </TouchableOpacity>
                 )}
             </Modal>
 
             {/* ===================== INVENTORY MODAL ===================== */}
             <Modal visible={showInventoryModal} transparent animationType="slide" onRequestClose={() => setShowInventoryModal(false)}>
-                <View style={styles.modalOverlay}>
-                    <View style={[styles.modalSheet, { backgroundColor: theme.card }]}>
+                <TouchableOpacity 
+                    style={styles.modalOverlay}
+                    activeOpacity={1}
+                    onPress={() => setShowInventoryModal(false)}
+                >
+                    <TouchableOpacity 
+                        activeOpacity={1}
+                        style={[styles.modalSheet, { backgroundColor: theme.card }]}
+                        onPress={() => {}}
+                    >
                         <TouchableOpacity style={styles.modalClose} onPress={() => setShowInventoryModal(false)}>
                             <X size={22} color={theme.text} />
                         </TouchableOpacity>
@@ -791,8 +807,8 @@ export default function RoomDetailScreen() {
                                 ))}
                             </ScrollView>
                         )}
-                    </View>
-                </View>
+                    </TouchableOpacity>
+                </TouchableOpacity>
             </Modal>
 
             {/* ===================== GUEST MODE BUTTON ===================== */}

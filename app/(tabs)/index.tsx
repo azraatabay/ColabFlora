@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { StyleSheet, View, Text, FlatList, TouchableOpacity, TextInput, Switch, Image, Alert, TouchableWithoutFeedback, Keyboard, KeyboardAvoidingView, Platform, Modal } from 'react-native';
 import { Calendar, LocaleConfig } from 'react-native-calendars';
-import { Check, Circle, Eye, EyeOff } from 'lucide-react-native';
+import { Check, Circle, Eye, EyeOff, Pencil } from 'lucide-react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -20,8 +20,13 @@ LocaleConfig.locales['tr'] = {
 };
 LocaleConfig.defaultLocale = 'tr';
 
-const TaskItemSwipeable = ({ item, theme, toggleTask, removeTask }: any) => {
+const TaskItemSwipeable = ({ item, theme, toggleTask, removeTask, onEdit }: any) => {
   const swipeableRef = useRef<Swipeable>(null);
+
+  const handleEdit = () => {
+    swipeableRef.current?.close();
+    onEdit(item);
+  };
 
   const handleDelete = () => {
     Alert.alert(
@@ -61,12 +66,25 @@ const TaskItemSwipeable = ({ item, theme, toggleTask, removeTask }: any) => {
     );
   };
 
+  const renderLeftActions = () => {
+    return (
+      <TouchableOpacity
+        style={styles.editAction}
+        onPress={handleEdit}
+      >
+        <Pencil size={24} color="#FFF" />
+      </TouchableOpacity>
+    );
+  };
+
   return (
     <Swipeable
       ref={swipeableRef}
       renderRightActions={renderRightActions}
+      renderLeftActions={renderLeftActions}
       containerStyle={styles.swipeableContainer}
       overshootRight={false}
+      overshootLeft={false}
     >
       <TouchableOpacity
         style={[styles.taskItem, { backgroundColor: theme.card, borderColor: theme.border }]}
@@ -99,6 +117,11 @@ export default function CalendarScreen() {
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [isAddModalVisible, setIsAddModalVisible] = useState(false);
   const [tasks, setTasks] = useState<any[]>([]);
+
+  // Edit State
+  const [isEditModalVisible, setIsEditModalVisible] = useState(false);
+  const [editingTask, setEditingTask] = useState<any>(null);
+  const [editingTaskTitle, setEditingTaskTitle] = useState('');
 
   useEffect(() => {
     let unsubscribeSnapshot: (() => void) | null = null;
@@ -157,6 +180,28 @@ export default function CalendarScreen() {
       console.error("Error deleting task: ", error);
       Alert.alert("Hata", "Görev silinemedi.");
     }
+  };
+
+  const handleEditSubmit = async () => {
+    if (!editingTaskTitle.trim() || !editingTask) return;
+    try {
+      if (!auth.currentUser) return;
+      await updateDoc(doc(db, 'users', auth.currentUser.uid, 'todos', editingTask.id), {
+        title: editingTaskTitle.trim()
+      });
+      setIsEditModalVisible(false);
+      setEditingTask(null);
+      setEditingTaskTitle('');
+    } catch (error) {
+      console.error("Error updating task: ", error);
+      Alert.alert("Hata", "Görev güncellenemedi.");
+    }
+  };
+
+  const openEditModal = (task: any) => {
+    setEditingTask(task);
+    setEditingTaskTitle(task.title);
+    setIsEditModalVisible(true);
   };
 
   const selectedDateTasks = tasks.filter((t) => t.date === selectedDate);
@@ -293,6 +338,7 @@ export default function CalendarScreen() {
                 theme={theme}
                 toggleTask={toggleTask}
                 removeTask={removeTask}
+                onEdit={openEditModal}
               />
             )}
             ListEmptyComponent={() => (
@@ -338,6 +384,52 @@ export default function CalendarScreen() {
                       onPress={handleAddTask}
                     >
                       <Text style={styles.addButtonText}>Ekle</Text>
+                    </TouchableOpacity>
+                  </View>
+                </KeyboardAvoidingView>
+              </TouchableWithoutFeedback>
+            </View>
+          </TouchableWithoutFeedback>
+        </Modal>
+
+        {/* Edit Task Modal */}
+        <Modal
+          visible={isEditModalVisible}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setIsEditModalVisible(false)}
+        >
+          <TouchableWithoutFeedback onPress={() => { Keyboard.dismiss(); setIsEditModalVisible(false); }}>
+            <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}>
+              <TouchableWithoutFeedback onPress={() => { }}>
+                <KeyboardAvoidingView
+                  behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                  style={{
+                    backgroundColor: theme.card,
+                    padding: 20,
+                    borderTopLeftRadius: 20,
+                    borderTopRightRadius: 20,
+                    paddingBottom: Platform.OS === 'ios' ? 40 : 20,
+                  }}
+                >
+                  <Text style={{ fontSize: 18, fontWeight: 'bold', color: theme.text, marginBottom: 15 }}>
+                    Görevi Düzenle
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <TextInput
+                      style={[styles.input, { borderColor: theme.border, color: theme.text, marginBottom: 0 }]}
+                      placeholder="Görev adı..."
+                      placeholderTextColor={theme.icon}
+                      value={editingTaskTitle}
+                      onChangeText={setEditingTaskTitle}
+                      onSubmitEditing={handleEditSubmit}
+                      autoFocus={true}
+                    />
+                    <TouchableOpacity
+                      style={[styles.addButton, { backgroundColor: '#3B82F6', paddingVertical: 12, marginLeft: 10 }]}
+                      onPress={handleEditSubmit}
+                    >
+                      <Text style={styles.addButtonText}>Kaydet</Text>
                     </TouchableOpacity>
                   </View>
                 </KeyboardAvoidingView>
@@ -410,6 +502,14 @@ const styles = StyleSheet.create({
     width: 75,
     borderRadius: 12,
     marginLeft: 10,
+  },
+  editAction: {
+    backgroundColor: '#EAB308', /* Yellow color for edit */
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 75,
+    borderRadius: 12,
+    marginRight: 10,
   },
   taskIcon: {
     marginRight: 15,

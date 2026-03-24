@@ -14,7 +14,8 @@ import {
     serverTimestamp,
     getDoc,
     limit,
-    getDocs
+    getDocs,
+    increment
 } from 'firebase/firestore';
 import { db, auth } from '../firebaseConfig';
 
@@ -53,6 +54,19 @@ export const socialService = {
                 status: 'pending',
                 createdAt: serverTimestamp()
             });
+
+            // Bildirim Oluştur (İstek Gönderildi)
+            const currentUserDoc = await getDoc(doc(db, 'users', currentUid));
+            const senderName = currentUserDoc.exists() ? (currentUserDoc.data()?.username || 'Kullanıcı') : 'Kullanıcı';
+            
+            await addDoc(collection(db, 'users', targetUid, 'notifications'), {
+                type: 'request',
+                senderId: currentUid,
+                senderName: senderName,
+                requestId: friendshipId,
+                status: 'unread',
+                timestamp: serverTimestamp()
+            });
         } catch (error) {
             console.error("sendFriendRequest Hatası:", error);
             throw error;
@@ -61,13 +75,35 @@ export const socialService = {
 
     async acceptFriendRequest(requestId: string, senderId: string) {
         if (!auth.currentUser) return;
+        const currentUid = auth.currentUser.uid;
+        
+        // 1. Arkadaşlığı Kabul Et
         await updateDoc(doc(db, 'friendships', requestId), {
             status: 'accepted'
+        });
+
+        // 2. Kabul edildiğine dair bildirim gönder
+        const currentUserDoc = await getDoc(doc(db, 'users', currentUid));
+        const senderName = currentUserDoc.exists() ? (currentUserDoc.data()?.username || 'Kullanıcı') : 'Kullanıcı';
+        
+        await addDoc(collection(db, 'users', senderId, 'notifications'), {
+            type: 'accepted',
+            senderId: currentUid,
+            senderName: senderName,
+            status: 'unread',
+            timestamp: serverTimestamp()
         });
     },
 
     async declineFriendRequest(requestId: string) {
         await deleteDoc(doc(db, 'friendships', requestId));
+    },
+
+    async markNotificationAsRead(notificationId: string) {
+        if (!auth.currentUser) return;
+        await updateDoc(doc(db, 'users', auth.currentUser.uid, 'notifications', notificationId), {
+            status: 'read'
+        });
     },
 
     async removeFriend(targetUid: string) {
@@ -107,7 +143,20 @@ export const socialService = {
         const currentUid = auth.currentUser.uid;
         const chatId = [currentUid, receiverUid].sort().join('_');
 
-        await addDoc(collection(db, 'messages', chatId, 'chats'), {
+        // Update or create the main chat document with unreadCount and lastMessage
+        // We use setDoc with merge: true so it creates it if it doesn't exist
+        await setDoc(doc(db, 'chats', chatId), {
+            participants: [currentUid, receiverUid],
+            unreadCounts: {
+                [receiverUid]: increment(1) // Increment unread count for the receiver
+            },
+            lastMessage: text,
+            lastMessageTime: serverTimestamp(),
+            lastSenderId: currentUid
+        }, { merge: true });
+
+        // Add the actual message to the subcollection
+        await addDoc(collection(db, 'chats', chatId, 'messages'), {
             senderId: currentUid,
             receiverId: receiverUid,
             text,
@@ -122,7 +171,7 @@ export const socialService = {
         const chatId = [currentUid, otherUid].sort().join('_');
 
         const q = query(
-            collection(db, 'messages', chatId, 'chats'),
+            collection(db, 'chats', chatId, 'messages'),
             orderBy('timestamp', 'asc')
         );
 
@@ -135,6 +184,19 @@ export const socialService = {
         }, (error) => {
             console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
+    },
+
+    async markChatAsRead(otherUid: string) {
+        if (!auth.currentUser) return;
+        const currentUid = auth.currentUser.uid;
+        const chatId = [currentUid, otherUid].sort().join('_');
+
+        // Reset the unread count for the current user
+        await setDoc(doc(db, 'chats', chatId), {
+            unreadCounts: {
+                [currentUid]: 0 // Reset to 0 when read
+            }
+        }, { merge: true });
     },
 
     // Study Requests

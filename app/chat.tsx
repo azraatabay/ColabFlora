@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet, TouchableOpacity, FlatList, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Image } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
 import { ChevronLeft, SendHorizontal, Users } from 'lucide-react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { AppText } from '@/components/AppText';
@@ -50,6 +51,9 @@ export default function ChatScreen() {
         const unsubscribe = socialService.listenToMessages(otherUid, (msgs) => {
             setMessages(msgs);
             setLoading(false);
+            
+            // Mark chat as read since the user is in the chat screen viewing messages
+            socialService.markChatAsRead(otherUid).catch(console.error);
         });
 
         return () => unsubscribe();
@@ -102,12 +106,14 @@ export default function ChatScreen() {
     }
 
     return (
-        <KeyboardAvoidingView 
-            style={[styles.container, { backgroundColor: theme.background }]}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
-        >
-            <View style={[styles.header, { borderBottomColor: theme.border, backgroundColor: theme.card }]}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: theme.background }} edges={['top']}>
+            <Stack.Screen options={{ headerShown: false }} />
+            <KeyboardAvoidingView 
+                style={[styles.container, { backgroundColor: theme.background }]}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+            >
+                <View style={[styles.header, { borderBottomColor: theme.border, backgroundColor: theme.card }]}>
                 <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
                     <ChevronLeft size={28} color={theme.text} />
                 </TouchableOpacity>
@@ -153,7 +159,8 @@ export default function ChatScreen() {
                     <SendHorizontal size={20} color="#000" />
                 </TouchableOpacity>
             </View>
-        </KeyboardAvoidingView>
+            </KeyboardAvoidingView>
+        </SafeAreaView>
     );
 }
 
@@ -163,7 +170,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         paddingHorizontal: 16,
-        paddingTop: 60,
+        paddingTop: 16,
         paddingBottom: 16,
         borderBottomWidth: StyleSheet.hairlineWidth,
         elevation: 2,

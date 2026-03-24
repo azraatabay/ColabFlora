@@ -28,9 +28,17 @@ function IncomingPomodoroModal() {
   };
 
   return (
-    <Modal animationType="fade" transparent={true} visible={!!incomingPomodoroRequest}>
-      <View style={styles.modalOverlay}>
-        <View style={[styles.modalView, { backgroundColor: theme.card, borderColor: theme.border }]}>
+    <Modal animationType="fade" transparent={true} visible={!!incomingPomodoroRequest} onRequestClose={handleDecline}>
+      <TouchableOpacity 
+        style={styles.modalOverlay}
+        activeOpacity={1}
+        onPress={handleDecline}
+      >
+        <TouchableOpacity 
+            activeOpacity={1}
+            style={[styles.modalView, { backgroundColor: theme.card, borderColor: theme.border }]}
+            onPress={() => {}}
+        >
           <Text style={[styles.modalTitle, { color: theme.text }]}>Davet Geldi!</Text>
           <Text style={[styles.modalText, { color: theme.text }]}>
             {incomingPomodoroRequest.senderName} seni {incomingPomodoroRequest.duration} dakikalık bir çalışmaya davet ediyor.
@@ -43,8 +51,8 @@ function IncomingPomodoroModal() {
               <Text style={[styles.modalButtonText, { color: '#000' }]}>Kabul Et</Text>
             </TouchableOpacity>
           </View>
-        </View>
-      </View>
+        </TouchableOpacity>
+      </TouchableOpacity>
     </Modal>
   );
 }
