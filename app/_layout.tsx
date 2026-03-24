@@ -19,9 +19,7 @@ import { auth } from '@/firebaseConfig';
 // Prevent native splash screen from auto-hiding
 SplashScreen.preventAutoHideAsync().catch(() => { });
 
-export const unstable_settings = {
-    anchor: '(tabs)',
-};
+
 
 export default function RootLayout() {
     return (

@@ -65,10 +65,13 @@ export const signInWithGoogle = async () => {
     const userDocSnap = await getDoc(userDocRef);
 
     if (!userDocSnap.exists()) {
+        const emailPrefix = userCredential.user.email?.split('@')[0] || `user${Math.floor(Math.random() * 1000)}`;
+        const validUsername = (userCredential.user.displayName || emailPrefix).replace(/\s+/g, '').toLowerCase();
+
         await setDoc(userDocRef, {
             uid: userCredential.user.uid,
             email: userCredential.user.email,
-            username: userCredential.user.displayName,
+            username: validUsername,
             displayName: userCredential.user.displayName,
             friends: [],
             blockedUsers: [],
@@ -78,11 +81,21 @@ export const signInWithGoogle = async () => {
         });
     } else {
         const userData = userDocSnap.data();
+        let updates: any = {};
+        
         if (userData?.totalFlora === undefined) {
-             await setDoc(userDocRef, { 
-                 totalFlora: 100, 
-                 totalFocusTime: userData?.totalFocusTime ?? 0 
-             }, { merge: true });
+            updates.totalFlora = 100;
+        }
+        if (userData?.totalFocusTime === undefined) {
+            updates.totalFocusTime = 0;
+        }
+        if (!userData?.username) {
+            const emailPrefix = userCredential.user.email?.split('@')[0] || `user${Math.floor(Math.random() * 1000)}`;
+            updates.username = (userData?.displayName || userCredential.user.displayName || emailPrefix).replace(/\s+/g, '').toLowerCase();
+        }
+
+        if (Object.keys(updates).length > 0) {
+             await setDoc(userDocRef, updates, { merge: true });
         }
     }
 

@@ -93,6 +93,10 @@ export default function ProfileScreen() {
                 // Return id mapping
                 setSelectedUserStats(snapshot.docs.map(s => ({ id: s.id, ...s.data() })));
                 setStatsLoadingSec(false);
+            }, (error) => {
+                console.log("Stats snapshot yetki/okuma hatası (göz ardı edilebilir):", error.message);
+                setSelectedUserStats([]);
+                setStatsLoadingSec(false);
             });
         }
         return () => unsubscribe();
@@ -195,8 +199,16 @@ export default function ProfileScreen() {
                 const userDoc = await getDoc(doc(db, 'users', uid));
                 if (userDoc.exists()) {
                     const data = userDoc.data();
+                    let fetchedUsername = data.username?.trim();
+                    if (!fetchedUsername && data.displayName) {
+                         fetchedUsername = data.displayName.replace(/\s+/g, '').toLowerCase();
+                    }
+                    if (!fetchedUsername && data.email) {
+                         fetchedUsername = data.email.split('@')[0].replace(/\s+/g, '').toLowerCase();
+                    }
+                    
                     setUserData({
-                        username: data.username || data.displayName || 'İsimsizKullanıcı',
+                        username: fetchedUsername || 'İsimsizKullanıcı',
                         profileImageUrl: data.profileImageUrl || null,
                     });
                 } else {

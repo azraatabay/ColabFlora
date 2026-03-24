@@ -11,6 +11,7 @@ import {
     ScrollView,
     Linking,
     BackHandler,
+    SafeAreaView,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { logoutUser, resendVerificationEmail } from '@/services/authService';
@@ -56,6 +57,7 @@ export default function VerifyScreen() {
     const [checkLoading, setCheckLoading] = useState(false);
     const [resendLoading, setResendLoading] = useState(false);
     const [cooldown, setCooldown] = useState(0);
+    const [signOutLoading, setSignOutLoading] = useState(false);
     const [verified, setVerified] = useState(false);
 
     // Android geri tusu engelle
@@ -94,6 +96,18 @@ export default function VerifyScreen() {
     }, []);
 
     const emailApp = getEmailAppUrl(email || '');
+
+    const handleSignOut = async () => {
+        setSignOutLoading(true);
+        try {
+            await logoutUser();
+            router.replace('/(auth)/login');
+        } catch (error: any) {
+            Alert.alert('Hata', error.message || 'Çıkış yapılamadı.');
+        } finally {
+            setSignOutLoading(false);
+        }
+    };
 
     const handleOpenEmailApp = async () => {
         try {
@@ -153,13 +167,33 @@ export default function VerifyScreen() {
     };
 
     return (
-        <KeyboardAvoidingView
-            style={styles.container}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-            <ScrollView contentContainerStyle={styles.scrollContent}>
-                <View style={styles.card}>
-                    {/* Ikon */}
+        <SafeAreaView style={styles.safeArea}>
+            <KeyboardAvoidingView
+                style={styles.container}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            >
+                {/* Üst Bar - Çıkış Yap Butonu */}
+                <View style={styles.topBar}>
+                    <TouchableOpacity
+                        style={styles.signOutButton}
+                        onPress={handleSignOut}
+                        activeOpacity={0.7}
+                        disabled={signOutLoading}
+                    >
+                        {signOutLoading ? (
+                            <ActivityIndicator color={COLORS.textDark} size="small" />
+                        ) : (
+                            <>
+                                <Ionicons name="log-out-outline" size={20} color={COLORS.textDark} />
+                                <Text style={styles.signOutText}>Çıkış Yap</Text>
+                            </>
+                        )}
+                    </TouchableOpacity>
+                </View>
+
+                <ScrollView contentContainerStyle={styles.scrollContent}>
+                    <View style={styles.card}>
+                        {/* Ikon */}
                     <View style={styles.iconContainer}>
                         <Ionicons name={verified ? "checkmark-circle" : "mail-outline"} size={64} color={verified ? COLORS.success : COLORS.accent} />
                     </View>
@@ -240,16 +274,42 @@ export default function VerifyScreen() {
                             </Text>
                         )}
                     </TouchableOpacity>
-                </View>
-            </ScrollView>
-        </KeyboardAvoidingView>
+                    </View>
+                </ScrollView>
+            </KeyboardAvoidingView>
+        </SafeAreaView>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
+    safeArea: {
         flex: 1,
         backgroundColor: COLORS.pageBg,
+    },
+    container: {
+        flex: 1,
+    },
+    topBar: {
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingTop: Platform.OS === 'android' ? 12 : 8,
+        paddingBottom: 4,
+    },
+    signOutButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'rgba(58, 46, 31, 0.08)',
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 20,
+        gap: 6,
+    },
+    signOutText: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: COLORS.textDark,
     },
     scrollContent: {
         flexGrow: 1,
