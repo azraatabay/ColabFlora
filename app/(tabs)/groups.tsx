@@ -4,7 +4,7 @@ import { Users, Plus, ChevronRight, Lock, Globe, RefreshCcw } from 'lucide-react
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useRouter } from 'expo-router';
-import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, where, updateDoc, doc, arrayUnion, limit } from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, where, updateDoc, doc, arrayUnion, limit, getDocs } from 'firebase/firestore';
 import { db, auth } from '@/firebaseConfig';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -167,6 +167,14 @@ export default function GroupsScreen() {
                     return;
                 }
                 
+                // Oda ismi benzersizlik kontrolü
+                const qName = query(collection(db, 'rooms'), where('name', '==', newRoomName.trim()));
+                const nameSnap = await getDocs(qName);
+                if (!nameSnap.empty) {
+                    Alert.alert("Hata", "Bu oda ismi zaten alınmış. Lütfen başka bir isim deneyin.");
+                    return;
+                }
+                
                 await addDoc(collection(db, 'rooms'), {
                     name: newRoomName.trim(),
                     description: newRoomDescription.trim() || null,
@@ -175,6 +183,7 @@ export default function GroupsScreen() {
                     theme: '🎓',
                     members: [auth.currentUser.uid], // KESİNLİKLE kuruluşu yapan kişi üyedir
                     createdBy: auth.currentUser.uid, 
+                    admins: [],
                     createdAt: serverTimestamp() 
                 });
                 

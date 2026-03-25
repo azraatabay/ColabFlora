@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import { StyleSheet, View, TouchableOpacity, FlatList, Alert, ImageBackground, Image, TextInput, KeyboardAvoidingView, Platform, LayoutAnimation, UIManager, ScrollView, Modal, Dimensions, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Users, Play, ChevronUp, ChevronDown, MessageSquare, Sprout, Award, Send, Lock, Plus, ShoppingBag, Package, Droplets, X, CheckCircle2, ChevronLeft } from 'lucide-react-native';
+import { Users, Play, ChevronUp, ChevronDown, MessageSquare, Sprout, Award, Send, Lock, Plus, ShoppingBag, Package, Droplets, X, CheckCircle2, ChevronLeft, MoreVertical } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -11,6 +11,7 @@ import { db, auth } from '@/firebaseConfig';
 import { useEconomyStore } from '@/store/useEconomyStore';
 import { AppText } from '@/components/AppText';
 import { SocialFeed } from '@/components/SocialFeed';
+import { socialService } from '@/services/socialService';
 
 // Enable LayoutAnimation on Android
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -79,24 +80,58 @@ interface MemberRowProps {
     theme: typeof Colors.light;
     isMember: boolean;
     onProfilePress: (userId: string) => void;
+    roomOwnerId: string;
+    roomAdmins: string[];
+    onOptionsPress: (item: RoomUser) => void;
 }
 
-const MemberRow = React.memo(({ item, isExpanded, onToggle, onWorkTogether, currentUid, theme, isMember, onProfilePress }: MemberRowProps) => {
+const MemberRow = React.memo(({ item, isExpanded, onToggle, onWorkTogether, currentUid, theme, isMember, onProfilePress, roomOwnerId, roomAdmins, onOptionsPress }: MemberRowProps) => {
     // If privacy is not explicitly false, assume it is true (visible)
     const canViewGoals = item.privacyGoalsVisible !== false;
     const hasGoals = item.tasks && item.tasks.length > 0;
 
+    const isRoomOwner = item.id === roomOwnerId;
+    const isRoomAdmin = roomAdmins.includes(item.id);
+    const iAmOwner = currentUid === roomOwnerId;
+    const iAmAdmin = roomAdmins.includes(currentUid);
+
+    const canKick = (iAmOwner && !isRoomOwner) || (iAmAdmin && !isRoomOwner && !isRoomAdmin && item.id !== currentUid);
+    const canAssignAdmin = iAmOwner && !isRoomOwner && item.id !== currentUid;
+
+    const showOptions = (canKick || canAssignAdmin) && item.id !== currentUid;
+
+    const handleOptionsPress = () => {
+        onOptionsPress(item);
+    };
+
     return (
         <View style={[styles.userCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <View style={styles.userCardInner}>
+                {showOptions && isMember && (
+                    <TouchableOpacity onPress={handleOptionsPress} style={{ padding: 10, marginRight: 5 }}>
+                        <MoreVertical size={20} color={theme.icon} />
+                    </TouchableOpacity>
+                )}
                 <TouchableOpacity style={styles.userInfo} onPress={() => onProfilePress(item.id)} activeOpacity={0.7}>
                     <View style={[styles.avatar, { backgroundColor: theme.primary }]}>
                         <AppText style={styles.avatarText}>{item.name.charAt(0)}</AppText>
                     </View>
                     <View style={{ flex: 1 }}>
-                        <AppText style={[styles.userName, { color: theme.text }]}>
-                            {item.name} {item.id === currentUid && '(Sen)'}
-                        </AppText>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                            <AppText style={[styles.userName, { color: theme.text }]}>
+                                {item.name} {item.id === currentUid && '(Sen)'}
+                            </AppText>
+                            {isRoomOwner && (
+                                <View style={[styles.roleBadge, { backgroundColor: theme.primary + '30' }]}>
+                                    <AppText style={[styles.roleText, { color: theme.primary }]}>Oda Sahibi</AppText>
+                                </View>
+                            )}
+                            {isRoomAdmin && !isRoomOwner && (
+                                <View style={[styles.roleBadge, { backgroundColor: theme.tint + '30' }]}>
+                                    <AppText style={[styles.roleText, { color: theme.tint }]}>Yönetici</AppText>
+                                </View>
+                            )}
+                        </View>
                         <AppText style={[styles.workMinutes, { color: theme.icon }]}>
                             Bugün: {item.workMinutes >= 60 ? `${Math.floor(item.workMinutes / 60)} saat ${item.workMinutes % 60} dk` : `${item.workMinutes || 0} dk`} {item.isFocusing ? ' · 🎯 Odaklanıyor' : ''}
                         </AppText>
@@ -335,6 +370,52 @@ export default function RoomDetailScreen() {
     const [selectedPlant, setSelectedPlant] = useState<SharedPlant | null>(null);
     const [showInventoryModal, setShowInventoryModal] = useState(false);
     const flatListRef = useRef<FlatList>(null);
+    
+    // Room Management State
+    const [isEditingDesc, setIsEditingDesc] = useState(false);
+    const [tempDesc, setTempDesc] = useState('');
+    const [optionsModalVisible, setOptionsModalVisible] = useState(false);
+    const [selectedMemberOpts, setSelectedMemberOpts] = useState<any>(null);
+
+    const iAmOwner = currentUid === room?.createdBy;
+    const iAmAdmin = room?.admins?.includes(currentUid);
+    const canEditDesc = iAmOwner || iAmAdmin;
+
+    const handleSaveDesc = async () => {
+        if (!id) return;
+        try {
+            await socialService.updateRoomDescription(id as string, tempDesc.trim());
+            setIsEditingDesc(false);
+        } catch (e) {
+            Alert.alert('Hata', 'Açıklama güncellenemedi.');
+        }
+    };
+
+    const handleAssignAdmin = useCallback(async (userId: string) => {
+        if (!id) return;
+        await socialService.assignAdmin(id as string, userId);
+    }, [id]);
+
+    const handleRemoveAdmin = useCallback(async (userId: string) => {
+        if (!id) return;
+        await socialService.removeAdmin(id as string, userId);
+    }, [id]);
+
+    const handleKickUser = useCallback(async (userId: string) => {
+        if (!id) return;
+        await socialService.kickUserFromRoom(id as string, userId);
+    }, [id]);
+
+    const handleDeleteRoom = useCallback(async () => {
+        if (!id) return;
+        await socialService.deleteRoom(id as string);
+        router.push('/(tabs)/groups');
+    }, [id, router]);
+
+    const handleOpenOptions = useCallback((member: any) => {
+        setSelectedMemberOpts(member);
+        setOptionsModalVisible(true);
+    }, []);
 
     // Build leaderboard from waterContributions + planted seeds
     const leaderboard = useMemo(() => {
@@ -521,7 +602,13 @@ export default function RoomDetailScreen() {
     }
 
     const renderMemberItem = ({ item }: { item: RoomUser }) => (
-        <MemberRow item={item} isExpanded={expandedUserId === item.id} onToggle={handleToggleExpand} onWorkTogether={handleWorkTogether} currentUid={currentUid} theme={theme} isMember={isMember} onProfilePress={(userId) => router.push(`/profile/${userId}` as any)} />
+        <MemberRow 
+            item={item} isExpanded={expandedUserId === item.id} onToggle={handleToggleExpand} 
+            onWorkTogether={handleWorkTogether} currentUid={currentUid} theme={theme} isMember={isMember} 
+            onProfilePress={(userId) => router.push(`/profile/${userId}` as any)} 
+            roomOwnerId={room?.createdBy} roomAdmins={room?.admins || []}
+            onOptionsPress={handleOpenOptions}
+        />
     );
 
     // Number of empty slots available (max 6 total slots minus existing plants)
@@ -564,10 +651,36 @@ export default function RoomDetailScreen() {
                         extraData={expandedUserId}
                         ListHeaderComponent={
                             <View style={[styles.descriptionBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                                <AppText style={[styles.descriptionLabel, { color: theme.tint }]}>Açıklama</AppText>
-                                <AppText style={[styles.descriptionText, { color: room.description ? theme.text : theme.icon }]}>
-                                    {room.description || 'Bu odanın açıklaması bulunmuyor.'}
-                                </AppText>
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                                    <AppText style={[styles.descriptionLabel, { color: theme.tint, marginBottom: 0 }]}>Açıklama</AppText>
+                                    {canEditDesc && !isEditingDesc && isMember && (
+                                        <TouchableOpacity onPress={() => { setTempDesc(room.description || ''); setIsEditingDesc(true); }}>
+                                            <AppText style={{ color: theme.primary, fontSize: 13, fontWeight: 'bold' }}>Düzenle</AppText>
+                                        </TouchableOpacity>
+                                    )}
+                                </View>
+                                {isEditingDesc ? (
+                                    <View>
+                                        <TextInput
+                                            style={[{ borderWidth: 1, borderColor: theme.border, marginBottom: 10, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, color: theme.text, backgroundColor: theme.background }]}
+                                            value={tempDesc}
+                                            onChangeText={setTempDesc}
+                                            multiline
+                                        />
+                                        <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+                                            <TouchableOpacity onPress={() => setIsEditingDesc(false)} style={{ padding: 6 }}>
+                                                <AppText style={{ color: theme.icon, fontWeight: 'bold' }}>İptal</AppText>
+                                            </TouchableOpacity>
+                                            <TouchableOpacity onPress={handleSaveDesc} style={{ backgroundColor: theme.primary, paddingVertical: 6, paddingHorizontal: 15, borderRadius: 8 }}>
+                                                <AppText style={{ color: '#000', fontWeight: 'bold' }}>Kaydet</AppText>
+                                            </TouchableOpacity>
+                                        </View>
+                                    </View>
+                                ) : (
+                                    <AppText style={[styles.descriptionText, { color: room.description ? theme.text : theme.icon }]}>
+                                        {room.description || 'Bu odanın açıklaması bulunmuyor.'}
+                                    </AppText>
+                                )}
                             </View>
                         }
                         ListEmptyComponent={
@@ -811,6 +924,66 @@ export default function RoomDetailScreen() {
                 </TouchableOpacity>
             </Modal>
 
+            {/* ===================== MEMBER OPTIONS MODAL ===================== */}
+            {selectedMemberOpts && (
+                <Modal visible={optionsModalVisible} transparent animationType="fade" onRequestClose={() => setOptionsModalVisible(false)}>
+                    <TouchableOpacity 
+                        style={styles.modalOverlay}
+                        activeOpacity={1}
+                        onPress={() => setOptionsModalVisible(false)}
+                    >
+                        <TouchableOpacity 
+                            activeOpacity={1}
+                            style={[styles.modalSheet, { backgroundColor: theme.card, minHeight: 'auto', paddingBottom: 30 }]}
+                            onPress={() => {}}
+                        >
+                            <TouchableOpacity style={styles.modalClose} onPress={() => setOptionsModalVisible(false)}>
+                                <X size={22} color={theme.text} />
+                            </TouchableOpacity>
+                            <AppText style={[styles.modalTitle, { color: theme.text }]}>{selectedMemberOpts.name}</AppText>
+                            <AppText style={[styles.modalSubtitle, { color: theme.icon, marginBottom: 20 }]}>Lütfen bir işlem seçin</AppText>
+                            
+                            {(() => {
+                                const isRoomOwner = selectedMemberOpts.id === room?.createdBy;
+                                const isRoomAdmin = room?.admins?.includes(selectedMemberOpts.id);
+                                const canKick = (iAmOwner && !isRoomOwner) || (iAmAdmin && !isRoomOwner && !isRoomAdmin && selectedMemberOpts.id !== currentUid);
+                                const canAssignAdmin = iAmOwner && !isRoomOwner && selectedMemberOpts.id !== currentUid;
+
+                                return (
+                                    <>
+                                        {canKick && (
+                                            <TouchableOpacity 
+                                                style={[styles.menuItem, { borderBottomColor: theme.border, paddingVertical: 16 }]} 
+                                                onPress={() => {
+                                                    handleKickUser(selectedMemberOpts.id);
+                                                    setOptionsModalVisible(false);
+                                                }}
+                                            >
+                                                <AppText style={[styles.menuItemText, { color: '#EF4444', marginLeft: 0 }]}>Odadan Çıkar</AppText>
+                                            </TouchableOpacity>
+                                        )}
+                                        {canAssignAdmin && (
+                                            <TouchableOpacity 
+                                                style={[styles.menuItem, { borderBottomColor: theme.border, paddingVertical: 16 }]} 
+                                                onPress={() => {
+                                                    if (isRoomAdmin) handleRemoveAdmin(selectedMemberOpts.id);
+                                                    else handleAssignAdmin(selectedMemberOpts.id);
+                                                    setOptionsModalVisible(false);
+                                                }}
+                                            >
+                                                <AppText style={[styles.menuItemText, { color: theme.text, marginLeft: 0 }]}>
+                                                    {isRoomAdmin ? 'Yöneticilikten Al' : 'Yönetici Yap'}
+                                                </AppText>
+                                            </TouchableOpacity>
+                                        )}
+                                    </>
+                                );
+                            })()}
+                        </TouchableOpacity>
+                    </TouchableOpacity>
+                </Modal>
+            )}
+
             {/* ===================== GUEST MODE BUTTON ===================== */}
             {!isMember && (
                 <View style={{ position: 'absolute', bottom: 30, left: 0, right: 0, alignItems: 'center' }}>
@@ -850,6 +1023,18 @@ export default function RoomDetailScreen() {
                         <AppText style={{ fontSize: 20 }}>📸</AppText>
                         <AppText style={[styles.menuItemText, { color: theme.text }]}>Paylaşım Alanı</AppText>
                     </TouchableOpacity>
+                    {iAmOwner && (
+                        <TouchableOpacity style={styles.menuItem} onPress={() => {
+                            setIsMenuOpen(false);
+                            Alert.alert("Odayı Sil", "Odayı silmek istediğinize emin misiniz?", [
+                                { text: "İptal", style: "cancel" },
+                                { text: "Evet, Sil", onPress: handleDeleteRoom, style: "destructive" }
+                            ]);
+                        }}>
+                            <X size={20} color="#EF4444" />
+                            <AppText style={[styles.menuItemText, { color: '#EF4444' }]}>Odayı Sil</AppText>
+                        </TouchableOpacity>
+                    )}
                 </View>
             )}
         </KeyboardAvoidingView>
@@ -949,4 +1134,6 @@ const styles = StyleSheet.create({
     emptyMembersBox: { padding: 24, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
     emptyMembersIcon: { fontSize: 36, marginBottom: 10 },
     emptyMembersText: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
+    roleBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
+    roleText: { fontSize: 10, fontWeight: 'bold' },
 });

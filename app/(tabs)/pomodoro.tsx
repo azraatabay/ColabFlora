@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { StyleSheet, View, TouchableOpacity, Alert, TextInput, Animated, Easing, Modal, FlatList, Image } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, TouchableWithoutFeedback, Keyboard, Alert, TextInput, Animated, Easing, Modal, FlatList, Image } from 'react-native';
 import { Play, Pause, RotateCcw, Plus, Minus, XSquare, Users } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -10,6 +10,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { auth, db } from '@/firebaseConfig';
 import { doc, updateDoc, collection, addDoc, serverTimestamp, increment } from 'firebase/firestore';
 import { economyService } from '@/services/economyService';
+import { Audio } from 'expo-av';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -56,8 +57,114 @@ export default function PomodoroScreen() {
     const activePomodoroSession = useSocialStore(state => state.activePomodoroSession);
     const sendPomodoroRequest = useSocialStore(state => state.sendPomodoroRequest);
     const endPomodoroSession = useSocialStore(state => state.endPomodoroSession);
+    const stopPomodoroSession = useSocialStore(state => state.stopPomodoroSession);
+    const sessionStoppedByPartner = useSocialStore(state => state.sessionStoppedByPartner);
+    const clearPartnerStop = useSocialStore(state => state.clearPartnerStop);
     const friends = useSocialStore(state => state.friends);
     const [isFriendModalVisible, setIsFriendModalVisible] = useState(false);
+
+    // --- Two separate sound refs ---
+    const stopSoundRef = useRef<Audio.Sound | null>(null);     // pomodoro_durdurma.mp3
+    const completeSoundRef = useRef<Audio.Sound | null>(null); // pomodoro_bitis.mp3
+
+    // Load both sounds on mount
+    useEffect(() => {
+        const loadSounds = async () => {
+            try {
+                await Audio.setAudioModeAsync({
+                    playsInSilentModeIOS: true,
+                    staysActiveInBackground: false,
+                    shouldDuckAndroid: true,
+                });
+            } catch (e) {
+                console.error('[Audio] setAudioModeAsync failed:', e);
+            }
+
+            // Load stop sound
+            try {
+                const { sound: stopSound } = await Audio.Sound.createAsync(
+                    require('@/assets/sounds/pomodoro_durdurma.mp3'),
+                    { shouldPlay: false }
+                );
+                stopSoundRef.current = stopSound;
+                console.log('[Audio] pomodoro_durdurma.mp3 loaded successfully');
+            } catch (e: any) {
+                console.error('[Audio] Failed to load pomodoro_durdurma.mp3:', e?.message ?? e);
+            }
+
+            // Load complete sound
+            try {
+                const { sound: completeSound } = await Audio.Sound.createAsync(
+                    require('@/assets/sounds/pomodoro_bitis.mp3'),
+                    { shouldPlay: false }
+                );
+                completeSoundRef.current = completeSound;
+                console.log('[Audio] pomodoro_bitis.mp3 loaded successfully');
+            } catch (e: any) {
+                console.error('[Audio] Failed to load pomodoro_bitis.mp3:', e?.message ?? e);
+            }
+        };
+        loadSounds();
+        return () => {
+            stopSoundRef.current?.unloadAsync().catch(e => console.error('[Audio] unload stopSound error:', e));
+            completeSoundRef.current?.unloadAsync().catch(e => console.error('[Audio] unload completeSound error:', e));
+        };
+    }, []);
+
+    // Helper: play stop sound with full error info
+    const playStopSound = async () => {
+        const sound = stopSoundRef.current;
+        if (!sound) {
+            console.warn('[Audio] playStopSound: sound not loaded yet');
+            return;
+        }
+        try {
+            const status = await sound.getStatusAsync();
+            if (!status.isLoaded) {
+                console.warn('[Audio] playStopSound: sound is not in loaded state', status);
+                return;
+            }
+            await sound.replayAsync();
+            console.log('[Audio] playStopSound: played successfully');
+        } catch (e: any) {
+            console.error('[Audio] playStopSound error:', e?.message ?? e);
+        }
+    };
+
+    // Helper: play complete sound with full error info
+    const playCompleteSound = async () => {
+        const sound = completeSoundRef.current;
+        if (!sound) {
+            console.warn('[Audio] playCompleteSound: sound not loaded yet');
+            return;
+        }
+        try {
+            const status = await sound.getStatusAsync();
+            if (!status.isLoaded) {
+                console.warn('[Audio] playCompleteSound: sound is not in loaded state', status);
+                return;
+            }
+            await sound.replayAsync();
+            console.log('[Audio] playCompleteSound: played successfully');
+        } catch (e: any) {
+            console.error('[Audio] playCompleteSound error:', e?.message ?? e);
+        }
+    };
+
+    // Detect when PARTNER manually stops the session
+    useEffect(() => {
+        if (sessionStoppedByPartner) {
+            setIsActive(false);
+            setTimeLeft(selectedMinutes * 60);
+            animatedProgress.setValue(1);
+            playStopSound();
+            Alert.alert(
+                '⏹ Oturum Durduruldu',
+                'Arkadaşınız çalışmayı manuel olarak durdurdu. Oturum sonlandırıldı.'
+            );
+            clearPartnerStop();
+        }
+    }, [sessionStoppedByPartner]);
 
     // Auto-start when session arrives and it has a startTime
     useEffect(() => {
@@ -104,6 +211,7 @@ export default function PomodoroScreen() {
             }).start();
 
         } else if (isActive && timeLeft === 0) {
+            // ---- NATURAL COMPLETION ----
             setIsActive(false);
 
             const savePomodoroToFirebase = async () => {
@@ -124,7 +232,8 @@ export default function PomodoroScreen() {
                         await addDoc(pomodorosRef, {
                             duration: activePomodoroSession ? activePomodoroSession.duration : selectedMinutes,
                             earnedFlora: earned,
-                            completedAt: serverTimestamp()
+                            completedAt: serverTimestamp(),
+                            status: 'completed'
                         });
                     } catch (error) {
                         console.error("Firebase'e seans kaydedilirken hata oluştu:", error);
@@ -134,13 +243,16 @@ export default function PomodoroScreen() {
 
             savePomodoroToFirebase();
 
+            // Play completion sound
+            playCompleteSound();
+
             if (activePomodoroSession) {
                 endPomodoroSession(activePomodoroSession.id);
             }
 
             Alert.alert(
                 "Tebrikler! 🎉",
-                `Çalışma tamamlandı! Şimdi tohum alabilir veya bitkilerini sulayabilirsin!`
+                `Çalışma başarıyla tamamlandı! Şimdi tohum alabilir veya bitkilerini sulayabilirsin!`
             );
             setTimeLeft(selectedMinutes * 60);
             animatedProgress.setValue(1);
@@ -149,7 +261,14 @@ export default function PomodoroScreen() {
         return () => clearInterval(interval);
     }, [isActive, timeLeft, potentialFullReward, selectedMinutes, animatedProgress, activePomodoroSession]);
 
-    const toggleTimer = () => setIsActive(!isActive);
+    // Pause button: plays durdurma sound only when going active → paused
+    const handlePause = async () => {
+        const willPause = isActive; // currently running, about to pause
+        setIsActive(prev => !prev);
+        if (willPause) {
+            await playStopSound();
+        }
+    };
 
     const resetTimer = () => {
         setIsActive(false);
@@ -191,10 +310,11 @@ export default function PomodoroScreen() {
                                   console.error("Iptal sirasinda Flora eklenirken hata: ", error);
                              }
                         }
-                        // Sayaç sıfırlama
+                        // NO sound on cancel — only reset + notify partner
                         resetTimer();
                         if (activePomodoroSession) {
-                            endPomodoroSession(activePomodoroSession.id);
+                            // stopPomodoroSession sets status='stopped' so PARTNER gets the stop sound
+                            await stopPomodoroSession(activePomodoroSession.id);
                         }
                     }
                 }
@@ -259,6 +379,7 @@ export default function PomodoroScreen() {
     const activeColor = darkenColor(theme.accent || '#4FA7FF', 30);
 
     return (
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
         <View style={[styles.container, { backgroundColor: theme.background }]}>
             <AppText style={[styles.title, { color: theme.text }]}>Birlikte Odaklanalım</AppText>
 
@@ -337,7 +458,7 @@ export default function PomodoroScreen() {
 
                 <TouchableOpacity
                     style={[styles.controlButton, { backgroundColor: isActive ? theme.border : theme.primary }]}
-                    onPress={toggleTimer}
+                    onPress={handlePause}
                 >
                     {isActive ? <Pause size={32} color="#000" /> : <Play size={32} color="#000" />}
                 </TouchableOpacity>
@@ -405,6 +526,7 @@ export default function PomodoroScreen() {
                 </TouchableOpacity>
             </Modal>
         </View>
+        </TouchableWithoutFeedback>
     );
 }
 

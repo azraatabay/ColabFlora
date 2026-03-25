@@ -221,5 +221,40 @@ export const socialService = {
             totalMinutes: doc.data().totalMinutes,
             dayOfWeek: doc.data().dayOfWeek
         }));
+    },
+
+    // Room Management
+    async updateRoomDescription(roomId: string, description: string) {
+        if (!auth.currentUser) return;
+        await updateDoc(doc(db, 'rooms', roomId), { description });
+    },
+
+    async assignAdmin(roomId: string, targetUid: string) {
+        if (!auth.currentUser) return;
+        await updateDoc(doc(db, 'rooms', roomId), {
+            admins: arrayUnion(targetUid)
+        });
+    },
+
+    async removeAdmin(roomId: string, targetUid: string) {
+        if (!auth.currentUser) return;
+        await updateDoc(doc(db, 'rooms', roomId), {
+            admins: arrayRemove(targetUid)
+        });
+    },
+
+    async kickUserFromRoom(roomId: string, targetUid: string) {
+        if (!auth.currentUser) return;
+        const roomRef = doc(db, 'rooms', roomId);
+        
+        await updateDoc(roomRef, { members: arrayRemove(targetUid) });
+        
+        const memberDocRef = doc(db, 'rooms', roomId, 'members', targetUid);
+        await deleteDoc(memberDocRef).catch(e => console.log('Member already deleted from subcollection'));
+    },
+
+    async deleteRoom(roomId: string) {
+        if (!auth.currentUser) return;
+        await deleteDoc(doc(db, 'rooms', roomId));
     }
 };

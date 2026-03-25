@@ -480,10 +480,17 @@ export default function ProfileScreen() {
     };
 
     const handleSendFriendRequest = async (targetUser: any) => {
+        // Optimistic UI: immediately mark as sent so button updates instantly
+        setOutboundRequests(prev => [...prev, targetUser.id]);
+        setRequestSentTo(prev => [...prev, targetUser.id]);
+
         const success = await sendFriendRequest(targetUser.id);
         if (success) {
-            Alert.alert("Başarılı", "Arkadaşlık isteği başarıyla gönderildi.");
+            // State already updated above — nothing else needed
         } else {
+            // Rollback optimistic update on failure
+            setOutboundRequests(prev => prev.filter(id => id !== targetUser.id));
+            setRequestSentTo(prev => prev.filter(id => id !== targetUser.id));
             Alert.alert("Bildirim", "İstek gönderilemedi. Zaten bir isteğiniz olabilir veya zaten arkadaşsınız.");
         }
     };

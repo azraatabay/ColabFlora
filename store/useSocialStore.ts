@@ -11,7 +11,8 @@ import {
     getDoc,
     addDoc,
     deleteDoc,
-    Unsubscribe
+    Unsubscribe,
+    serverTimestamp
 } from 'firebase/firestore';
 import { socialService } from '../services/socialService';
 
@@ -65,6 +66,8 @@ export interface Room {
     users: RoomUser[];
     totalWater: number;
     sharedPlants: SharedPlant[];
+    createdBy: string;
+    admins?: string[];
 }
 
 export interface DirectMessage {
@@ -129,6 +132,9 @@ interface SocialState {
     acceptPomodoroRequest: (requestId: string) => Promise<void>;
     declinePomodoroRequest: (requestId: string) => Promise<void>;
     endPomodoroSession: (requestId: string) => Promise<void>;
+    stopPomodoroSession: (requestId: string) => Promise<void>;
+    sessionStoppedByPartner: boolean;
+    clearPartnerStop: () => void;
 
     togglePrivacy: () => void;
     createRoom: (room: Omit<Room, 'id' | 'activeUsers' | 'users' | 'totalWater' | 'sharedPlants'>) => void;
@@ -167,6 +173,7 @@ export const useSocialStore = create<SocialState>((set, get) => ({
     isRequesting: false,
     incomingPomodoroRequest: null,
     activePomodoroSession: null,
+    sessionStoppedByPartner: false,
     tasks: [],
     friends: [],
     blockedUsers: [],
@@ -245,9 +252,38 @@ export const useSocialStore = create<SocialState>((set, get) => ({
             }
         }, (error) => console.log(error.message));
 
+        // 4b. Listen for 'rejected' requests sent BY this user → alert them
+        const rejectedQuery = query(collection(db, 'pomodoro_requests'), where('senderId', '==', uid), where('status', '==', 'rejected'));
+        const unsubRejected = onSnapshot(rejectedQuery, (snap) => {
+            if (!snap.empty) {
+                const req = snap.docs[0];
+                // Clean up so the listener doesn't fire again
+                deleteDoc(req.ref).catch(() => {});
+                const { Alert } = require('react-native');
+                Alert.alert('İstek Reddedildi', 'Çalışma isteğiniz reddedildi.');
+            }
+        }, (error) => console.log(error.message));
+
         // 5. Active Pomodoro Session (Accepted requests where user is sender or receiver)
+        // Also watches for 'stopped' status to handle synchronized stop
         const sentPomodoroQuery = query(collection(db, 'pomodoro_requests'), where('senderId', '==', uid), where('status', '==', 'accepted'));
         const receivedPomodoroQuery = query(collection(db, 'pomodoro_requests'), where('receiverId', '==', uid), where('status', '==', 'accepted'));
+
+        // Watch for partner stopping the session
+        const sentStoppedQuery = query(collection(db, 'pomodoro_requests'), where('senderId', '==', uid), where('status', '==', 'stopped'));
+        const receivedStoppedQuery = query(collection(db, 'pomodoro_requests'), where('receiverId', '==', uid), where('status', '==', 'stopped'));
+
+        const handlePartnerStop = (snap: any) => {
+            if (!snap.empty) {
+                // Partner stopped the session
+                const req = snap.docs[0];
+                deleteDoc(req.ref).catch(() => {});
+                set({ activePomodoroSession: null, sessionStoppedByPartner: true });
+            }
+        };
+
+        const unsubSentStopped = onSnapshot(sentStoppedQuery, handlePartnerStop, (e) => console.log(e.message));
+        const unsubReceivedStopped = onSnapshot(receivedStoppedQuery, handlePartnerStop, (e) => console.log(e.message));
 
         const handleActivePomodoro = (snap: any) => {
             if (!snap.empty) {
@@ -282,7 +318,7 @@ export const useSocialStore = create<SocialState>((set, get) => ({
             checkAndClearActivePomodoro();
         }, (error) => console.log(error.message));
 
-        set({ socialSubscriptions: [unsubUser, unsubSent, unsubReceived, unsubIncomingPomodoro, unsubSentPomodoro, unsubReceivedPomodoro] });
+        set({ socialSubscriptions: [unsubUser, unsubSent, unsubReceived, unsubIncomingPomodoro, unsubRejected, unsubSentPomodoro, unsubReceivedPomodoro, unsubSentStopped, unsubReceivedStopped] });
     },
 
     cleanupListeners: () => {
@@ -368,7 +404,10 @@ export const useSocialStore = create<SocialState>((set, get) => ({
 
     declinePomodoroRequest: async (requestId: string) => {
         try {
-            await deleteDoc(doc(db, 'pomodoro_requests', requestId));
+            // Set status to 'rejected' so the sender gets notified before deletion
+            await updateDoc(doc(db, 'pomodoro_requests', requestId), {
+                status: 'rejected'
+            });
         } catch (error) {
             console.error("declinePomodoroRequest error:", error);
         }
@@ -382,6 +421,21 @@ export const useSocialStore = create<SocialState>((set, get) => ({
             console.error("endPomodoroSession error:", error);
         }
     },
+
+    stopPomodoroSession: async (requestId: string) => {
+        // Set status to 'stopped' so the PARTNER gets notified via their listener
+        try {
+            await updateDoc(doc(db, 'pomodoro_requests', requestId), {
+                status: 'stopped',
+                stoppedAt: serverTimestamp()
+            });
+            set({ activePomodoroSession: null });
+        } catch (error) {
+            console.error("stopPomodoroSession error:", error);
+        }
+    },
+
+    clearPartnerStop: () => set({ sessionStoppedByPartner: false }),
 
     unblockUser: async (targetUid) => {
         if (!auth.currentUser) return;

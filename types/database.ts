@@ -37,5 +37,8 @@ export interface Room {
   id: string;
   name: string;
   members: string[]; // uid listesi
+  createdBy: string;
+  admins?: string[];
+  description?: string;
   createdAt: Timestamp;
 }
