@@ -5,6 +5,7 @@ import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useEconomyStore } from '@/store/useEconomyStore';
 import { AppText } from '@/components/AppText';
+import { useOnboardingTarget } from '@/hooks/useOnboardingTarget';
 import { useSocialStore } from '@/store/useSocialStore';
 import Svg, { Circle } from 'react-native-svg';
 import { auth, db } from '@/firebaseConfig';
@@ -35,6 +36,9 @@ const darkenColor = (color: string, percent: number) => {
 };
 
 export default function PomodoroScreen() {
+    const timerRef = useOnboardingTarget('onboarding-pomodoro-timer');
+    const inviteRef = useOnboardingTarget('onboarding-pomodoro-invite');
+
     const colorScheme = useColorScheme();
     const theme = Colors[colorScheme ?? 'light'];
 
@@ -417,7 +421,7 @@ export default function PomodoroScreen() {
             </View>
 
             {!isActive && (
-                <View style={styles.timeAdjustRow}>
+                <View ref={timerRef} style={styles.timeAdjustRow}>
                     <TouchableOpacity onPress={() => adjustTime(-5)} style={[styles.adjustBtn, { backgroundColor: theme.card }]}>
                         <Minus color={theme.text} size={24} />
                     </TouchableOpacity>
@@ -440,7 +444,7 @@ export default function PomodoroScreen() {
 
             {/* Friend Invite Button */}
             {!isActive && (
-                <TouchableOpacity style={[styles.inviteButton, { backgroundColor: theme.border }]} onPress={handleInviteFriend}>
+                <TouchableOpacity ref={inviteRef} style={[styles.inviteButton, { backgroundColor: theme.border }]} onPress={handleInviteFriend}>
                     <Users size={20} color={theme.text} style={{ marginRight: 8 }} />
                     <AppText style={[styles.inviteText, { color: theme.text }]}>Arkadaşınla Çalış</AppText>
                 </TouchableOpacity>

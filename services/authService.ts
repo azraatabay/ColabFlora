@@ -7,6 +7,7 @@ import {
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '@/firebaseConfig';
 import { getUsersRef } from './database';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
  * Kullan\u0131c\u0131 giri\u015fi yapar.
@@ -58,6 +59,7 @@ export const registerUser = async (
     totalFlora: 0,
     totalWater: 0,
     isVerified: false,
+    has_completed_onboarding: false,
     ...(birthDate ? { birthDate } : {}),
     ...(phone ? { phone: phone.trim() } : {}),
     createdAt: serverTimestamp(),
@@ -100,5 +102,10 @@ const getActionCodeSettings = () => ({
  * Kullan\u0131c\u0131 \u00e7\u0131k\u0131\u015f\u0131 yapar.
  */
 export const logoutUser = async () => {
+  try {
+    await AsyncStorage.removeItem('@colabflora_main_onboarding_seen');
+    await AsyncStorage.removeItem('@colabflora_room_onboarding_seen');
+    await AsyncStorage.removeItem('@colabflora_trigger_onboarding');
+  } catch(e) { console.error('Failed to clear onboarding cache on logout:', e) }
   return await signOut(auth);
 };

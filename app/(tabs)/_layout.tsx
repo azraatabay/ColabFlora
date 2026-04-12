@@ -1,5 +1,5 @@
-import { Tabs, useRouter } from 'expo-router';
-import React from 'react';
+import { Tabs, useRouter, useGlobalSearchParams } from 'expo-router';
+import React, { useEffect, useCallback } from 'react';
 import { View, Text, Modal, TouchableOpacity, StyleSheet } from 'react-native';
 
 import { HapticTab } from '@/components/haptic-tab';
@@ -7,6 +7,14 @@ import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Calendar, Users, Clock, Flower, Store, User } from 'lucide-react-native';
 import { useSocialStore } from '@/store/useSocialStore';
+import { useOnboardingStore } from '@/store/useOnboardingStore';
+import { OnboardingWelcome } from '@/components/OnboardingWelcome';
+import { OnboardingOverlay } from '@/components/OnboardingOverlay';
+import { useAuth } from '@/context/AuthContext';
+import { db } from '@/firebaseConfig';
+import { doc, getDoc } from 'firebase/firestore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 
 function IncomingPomodoroModal() {
   const incomingPomodoroRequest = useSocialStore(state => state.incomingPomodoroRequest);
@@ -69,6 +77,67 @@ const styles = StyleSheet.create({
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
+  const router = useRouter();
+  const { start_tour } = useGlobalSearchParams();
+  const { isAuthenticated, user } = useAuth();
+
+  const showWelcome = useOnboardingStore((s) => s.showWelcome);
+  const loadOnboardingState = useOnboardingStore((s) => s.loadOnboardingState);
+  const isMainOnboardingActive = useOnboardingStore((s) => s.isMainOnboardingActive);
+
+  // Load onboarding state from AsyncStorage on mount
+  useEffect(() => {
+    loadOnboardingState();
+  }, []);
+
+  // Onboarding tetikleme: AsyncStorage bayrağı (öncelikli) + Firestore yedek kontrol
+  useEffect(() => {
+    if (!isAuthenticated || !user?.uid) return;
+
+    let cancelled = false;
+
+    const checkOnboarding = async () => {
+      // Sadece Firestore'dan kullanıcının durumunu çek
+      try {
+        const docSnap = await getDoc(doc(db, 'users', user.uid));
+        if (docSnap.exists()) {
+          const data = docSnap.data();
+          if (data.has_completed_onboarding !== true) {
+            if (!cancelled) {
+              const { hasTriggeredWelcome, isMainOnboardingActive } = useOnboardingStore.getState();
+              
+              // Eğer oturum boyunca zaten welcome ekranına atıldıysa veya onboarding başlatıldıysa TEKRAR ATMA!
+              if (hasTriggeredWelcome || isMainOnboardingActive) return;
+
+              // SPA routing / modal çatışmasını %100 engellemek için kullanıcıyı zorunlu Dedicated Rotaya yolla!
+              showWelcome(); // state'i aktif et ki overlay maskotu engellesin
+              router.push('/welcome');
+            }
+          }
+        }
+      } catch (e) {
+        console.error('[Onboarding] Firestore check error:', e);
+      }
+    };
+
+    checkOnboarding();
+
+    return () => { cancelled = true; };
+  }, [isAuthenticated, user?.uid]);
+
+  const handleNavigateTab = useCallback((tab: string) => {
+    const tabRoutes: Record<string, string> = {
+      index: '/(tabs)',
+      groups: '/(tabs)/groups',
+      pomodoro: '/(tabs)/pomodoro',
+      garden: '/(tabs)/garden',
+      profile: '/(tabs)/profile',
+    };
+    const route = tabRoutes[tab];
+    if (route) {
+      router.navigate(route as any);
+    }
+  }, [router]);
 
   return (
     <>
@@ -141,3 +210,4 @@ export default function TabLayout() {
     </>
   );
 }
+

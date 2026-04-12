@@ -8,6 +8,7 @@ import { useEconomyStore } from '@/store/useEconomyStore';
 import { useSocialStore, Friend } from '@/store/useSocialStore';
 import { useRouter } from 'expo-router';
 import { AppText } from '@/components/AppText';
+import { useOnboardingTarget } from '@/hooks/useOnboardingTarget';
 import * as ImagePicker from 'expo-image-picker';
 import { auth, db, storage } from '@/firebaseConfig';
 import { collection, query, where, getDocs, doc, getDoc, updateDoc, onSnapshot, deleteDoc, serverTimestamp, increment, limit, orderBy } from 'firebase/firestore';
@@ -43,6 +44,10 @@ const FLOWER_NAMES: Record<string, string> = {
 const ALL_POSSIBLE_BADGES = Object.keys(badgeAssetMap);
 
 export default function ProfileScreen() {
+    const friendsTabRef = useOnboardingTarget('onboarding-friends-tab');
+    const messagesTabRef = useOnboardingTarget('onboarding-messages-tab');
+    const badgesRef = useOnboardingTarget('onboarding-badges');
+
     const colorScheme = useColorScheme();
     const theme = Colors[colorScheme ?? 'light'];
     const router = useRouter();
@@ -232,6 +237,8 @@ export default function ProfileScreen() {
         const unsubscribe = onSnapshot(q, (snapshot) => {
             const outbounds = snapshot.docs.map(doc => doc.data().receiverId);
             setOutboundRequests(outbounds);
+        }, (error) => {
+            console.log("Dinleyici yetki hatası (göz ardı edilebilir):", error.message);
         });
         return () => unsubscribe();
     }, [auth.currentUser]);
@@ -748,12 +755,14 @@ export default function ProfileScreen() {
                     <AppText style={[styles.tabText, { color: activeTab === 'profile' ? theme.text : theme.icon }]}>Ben</AppText>
                 </TouchableOpacity>
                 <TouchableOpacity
+                    ref={friendsTabRef}
                     style={[styles.tab, activeTab === 'friends' && { borderBottomColor: theme.primary, borderBottomWidth: 2 }]}
                     onPress={() => setActiveTab('friends')}
                 >
                     <AppText style={[styles.tabText, { color: activeTab === 'friends' ? theme.text : theme.icon }]}>Arkadaşlarım ({friends.length})</AppText>
                 </TouchableOpacity>
                 <TouchableOpacity
+                    ref={messagesTabRef}
                     style={[styles.tab, activeTab === 'messages' && { borderBottomColor: theme.primary, borderBottomWidth: 2 }]}
                     onPress={() => setActiveTab('messages')}
                 >
@@ -784,7 +793,7 @@ export default function ProfileScreen() {
                     </View>
 
                     {/* Badges */}
-                    <View style={styles.section}>
+                    <View ref={badgesRef} style={styles.section}>
                         <AppText style={[styles.sectionTitle, { color: theme.text }]}>Çiçek Rozetleri</AppText>
                         <ScrollView
                             horizontal

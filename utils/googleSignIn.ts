@@ -2,6 +2,7 @@ import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '@/firebaseConfig';
 import { Alert, Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // ── Native modülü güvenli şekilde lazy yükle ──
 let GoogleSignin: any = null;
@@ -77,8 +78,11 @@ export const signInWithGoogle = async () => {
             blockedUsers: [],
             totalFlora: 100,
             totalFocusTime: 0,
+            has_completed_onboarding: false,
             createdAt: serverTimestamp(),
         });
+        // Yeni kullanıcı — onboarding tetikle
+        await AsyncStorage.setItem('@colabflora_trigger_onboarding', 'true');
     } else {
         const userData = userDocSnap.data();
         let updates: any = {};

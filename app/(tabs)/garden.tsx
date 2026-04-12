@@ -7,6 +7,7 @@ import { Colors } from '@/constants/theme';
 import { useEconomyStore, PlantedFlower } from '@/store/useEconomyStore';
 import { useRouter } from 'expo-router';
 import { AppText } from '@/components/AppText';
+import { useOnboardingTarget } from '@/hooks/useOnboardingTarget';
 import { auth } from '@/firebaseConfig';
 
 const { width, height } = Dimensions.get('window');
@@ -131,6 +132,10 @@ const renderFlowerImage = (flower: PlantedFlower) => {
 };
 
 export default function GardenScreen() {
+    const marketRef = useOnboardingTarget('onboarding-market-btn');
+    const seedsRef = useOnboardingTarget('onboarding-seeds-btn');
+    const gardenAreaRef = useOnboardingTarget('onboarding-garden-area');
+
     // Bahçe ekranı her zaman kendi renk paletini korusun diye sabit light tema ayarlandı.
     const theme = Colors.light;
     const router = useRouter();
@@ -269,10 +274,12 @@ export default function GardenScreen() {
         <View style={styles.container}>
             <StatusBar style="light" translucent backgroundColor="transparent" />
             {/* Arka Plan: Sabit Kalacak */}
-            <ImageBackground
+            <Image
                 source={require('@/assets/images/bahce_zemin.png')}
                 style={StyleSheet.absoluteFillObject}
-                resizeMode="cover"
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={0}
             />
 
             <View style={styles.contentOverlay}>
@@ -284,6 +291,7 @@ export default function GardenScreen() {
 
                     <View style={{ gap: 10, alignItems: 'flex-end' }}>
                         <TouchableOpacity
+                            ref={marketRef}
                             style={styles.inventoryButton}
                             onPress={() => router.push('/market')}
                         >
@@ -292,6 +300,7 @@ export default function GardenScreen() {
                         </TouchableOpacity>
 
                         <TouchableOpacity
+                            ref={seedsRef}
                             style={styles.inventoryButton}
                             onPress={() => setModalVisible(true)}
                         >
@@ -302,6 +311,9 @@ export default function GardenScreen() {
                 </View>
 
                 {/* Horizon Scrollable Area */}
+                {/* YENİ: Tooltip maskesinin hızlı ve hatasız ölçmesi için hedeflediği sahte (hayalet) alan */}
+                <View collapsable={false} ref={gardenAreaRef} style={{ position: 'absolute', bottom: 0, width: '100%', height: '60%' }} pointerEvents="none" />
+                
                 <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}

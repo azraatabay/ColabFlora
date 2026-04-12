@@ -3,10 +3,12 @@ import { StyleSheet, View, Text, FlatList, TouchableOpacity, TextInput, Switch, 
 import { Calendar, LocaleConfig } from 'react-native-calendars';
 import { Check, Circle, Eye, EyeOff, Pencil } from 'lucide-react-native';
 import { Swipeable } from 'react-native-gesture-handler';
+import { useOnboardingTarget } from '@/hooks/useOnboardingTarget';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { collection, addDoc, query, where, onSnapshot, doc, updateDoc, deleteDoc, getDoc } from 'firebase/firestore';
 import { db, auth } from '@/firebaseConfig';
+import { useOnboardingStore } from '@/store/useOnboardingStore';
 
 LocaleConfig.locales['tr'] = {
   monthNames: [
@@ -20,8 +22,10 @@ LocaleConfig.locales['tr'] = {
 };
 LocaleConfig.defaultLocale = 'tr';
 
-const TaskItemSwipeable = ({ item, theme, toggleTask, removeTask, onEdit }: any) => {
+const TaskItemSwipeable = ({ item, index, theme, toggleTask, removeTask, onEdit, isMainOnboardingActive, currentStep }: any) => {
   const swipeableRef = useRef<Swipeable>(null);
+  const targetId = index === 0 ? 'onboarding-task-item-0' : `task-item-${index}`;
+  const targetRef = useOnboardingTarget(targetId);
 
   const handleEdit = () => {
     swipeableRef.current?.close();
@@ -77,6 +81,31 @@ const TaskItemSwipeable = ({ item, theme, toggleTask, removeTask, onEdit }: any)
     );
   };
 
+  useEffect(() => {
+    if (isMainOnboardingActive && currentStep === 1 && index === 0) {
+      let cancelled = false;
+      const animate = async () => {
+        await new Promise(r => setTimeout(r, 600));
+        if (cancelled) return;
+        swipeableRef.current?.openRight();
+        
+        await new Promise(r => setTimeout(r, 800));
+        if (cancelled) return;
+        swipeableRef.current?.close();
+        
+        await new Promise(r => setTimeout(r, 600));
+        if (cancelled) return;
+        swipeableRef.current?.openLeft();
+        
+        await new Promise(r => setTimeout(r, 800));
+        if (cancelled) return;
+        swipeableRef.current?.close();
+      };
+      animate();
+      return () => { cancelled = true; };
+    }
+  }, [isMainOnboardingActive, currentStep, index]);
+
   return (
     <Swipeable
       ref={swipeableRef}
@@ -86,10 +115,11 @@ const TaskItemSwipeable = ({ item, theme, toggleTask, removeTask, onEdit }: any)
       overshootRight={false}
       overshootLeft={false}
     >
-      <TouchableOpacity
-        style={[styles.taskItem, { backgroundColor: theme.card, borderColor: theme.border }]}
-        onPress={() => toggleTask(item.id, item.completed)}
-      >
+      <View ref={targetRef} collapsable={false}>
+        <TouchableOpacity
+          style={[styles.taskItem, { backgroundColor: theme.card, borderColor: theme.border }]}
+          onPress={() => toggleTask(item.id, item.completed)}
+        >
         <View style={styles.taskIcon}>
           {item.completed ?
             <Check size={24} color={theme.icon} /> :
@@ -104,13 +134,21 @@ const TaskItemSwipeable = ({ item, theme, toggleTask, removeTask, onEdit }: any)
           {item.title}
         </Text>
       </TouchableOpacity>
+      </View>
     </Swipeable>
   );
 };
 
 export default function CalendarScreen() {
+  const taskInputRef = useOnboardingTarget('onboarding-task-input');
+  const taskListRef = useOnboardingTarget('onboarding-task-list');
+
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme ?? 'light'];
+  
+  const isMainOnboardingActive = useOnboardingStore(s => s.isMainOnboardingActive);
+  const currentStep = useOnboardingStore(s => s.currentStep);
+  const nextStep = useOnboardingStore(s => s.nextStep);
 
   const today = new Date().toISOString().split('T')[0];
   const [selectedDate, setSelectedDate] = useState(today);
@@ -260,11 +298,48 @@ export default function CalendarScreen() {
       });
       setNewTaskTitle('');
       setIsAddModalVisible(false);
+
+      if (isMainOnboardingActive && currentStep === 0) {
+        setTimeout(() => {
+          nextStep();
+        }, 500);
+      }
     } catch (error) {
       console.error("Error adding task: ", error);
       Alert.alert("Hata", "Görev eklenirken bir hata oluştu.");
     }
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    let typeInterval: NodeJS.Timeout;
+
+    if (isMainOnboardingActive && currentStep === 0 && isAddModalVisible) {
+      const text = "Colab Flora'ya Hoşgeldiniz";
+      let i = 0;
+      setNewTaskTitle('');
+      
+      // Modal açıldıktan hemen sonra tatlı bir gecikmeyle yazmaya başla
+      setTimeout(() => {
+        if (cancelled) return;
+        typeInterval = setInterval(() => {
+          if (cancelled) {
+             clearInterval(typeInterval);
+             return;
+          }
+          setNewTaskTitle(text.substring(0, i + 1));
+          i++;
+          if (i === text.length) {
+            clearInterval(typeInterval);
+          }
+        }, 120); 
+      }, 400); 
+    }
+    return () => { 
+        cancelled = true; 
+        if (typeInterval) clearInterval(typeInterval); 
+    };
+  }, [isMainOnboardingActive, currentStep, isAddModalVisible]);
 
   const formatHeaderTitle = (dateString: string) => {
     if (dateString === today) return "Bugün Ne Yapıyoruz?";
@@ -320,6 +395,7 @@ export default function CalendarScreen() {
 
           <View style={styles.inputRow}>
             <TouchableOpacity
+              ref={taskInputRef}
               style={[styles.input, { borderColor: theme.border, justifyContent: 'center' }]}
               onPress={() => setIsAddModalVisible(true)}
             >
@@ -327,24 +403,29 @@ export default function CalendarScreen() {
             </TouchableOpacity>
           </View>
 
+          <View collapsable={false} ref={taskListRef} style={{ flex: 1 }}>
           <FlatList
             data={selectedDateTasks}
             keyExtractor={(item) => item.id}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ paddingBottom: 20 }}
-            renderItem={({ item }) => (
+            renderItem={({ item, index }) => (
               <TaskItemSwipeable
                 item={item}
+                index={index}
                 theme={theme}
                 toggleTask={toggleTask}
                 removeTask={removeTask}
                 onEdit={openEditModal}
+                isMainOnboardingActive={isMainOnboardingActive}
+                currentStep={currentStep}
               />
             )}
             ListEmptyComponent={() => (
               <Text style={[styles.emptyText, { color: theme.icon }]}>Bu gün için henüz bir hedefin yok. Çiçeklerin için çalışmaya başla!</Text>
             )}
           />
+          </View>
         </View>
 
         <Modal

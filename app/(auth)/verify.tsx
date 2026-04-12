@@ -17,6 +17,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { logoutUser, resendVerificationEmail } from '@/services/authService';
 import { Ionicons } from '@expo/vector-icons';
 import { auth } from '@/firebaseConfig';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const COLORS = {
     pageBg: '#C5DEBA',
@@ -138,7 +139,8 @@ export default function VerifyScreen() {
             
             if (user?.emailVerified) {
                 await user.getIdToken(true); // Global Context'in güncellenmesi için token yeniliyoruz
-                router.replace('/(tabs)'); // Onaylıysa içeri al
+                // Sadece email doğrulandıktan sonra, dedicated welcome ekranına geç
+                router.replace('/welcome');
             } else {
                 Alert.alert("Uyarı", "E-posta henüz doğrulanmamış.");
             }

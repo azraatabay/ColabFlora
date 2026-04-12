@@ -6,7 +6,7 @@ import { TouchableOpacity, Platform } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { AppText } from '@/components/AppText';
 import 'react-native-reanimated';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
 
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -15,11 +15,11 @@ import { ThemeProvider as AppThemeProvider } from '@/context/ThemeContext';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { useEconomyStore } from '@/store/useEconomyStore';
 import { auth } from '@/firebaseConfig';
+import { OnboardingOverlay } from '@/components/OnboardingOverlay';
+import { useOnboardingStore } from '@/store/useOnboardingStore';
 
 // Prevent native splash screen from auto-hiding
 SplashScreen.preventAutoHideAsync().catch(() => { });
-
-
 
 export default function RootLayout() {
     return (
@@ -36,6 +36,22 @@ function RootLayoutNav() {
     const { user, loading: authLoading } = useAuth();
     const router = useRouter();
     const segments = useSegments();
+
+    const isMainOnboardingActive = useOnboardingStore((s) => s.isMainOnboardingActive);
+
+    const handleNavigateTab = useCallback((tab: string) => {
+        const tabRoutes: Record<string, string> = {
+            index: '/(tabs)',
+            groups: '/(tabs)/groups',
+            pomodoro: '/(tabs)/pomodoro',
+            garden: '/(tabs)/garden',
+            profile: '/(tabs)/profile',
+        };
+        const route = tabRoutes[tab];
+        if (route) {
+            router.navigate(route as any);
+        }
+    }, [router]);
 
     // 1. Yüklenme Durumu ve Splash Screen
     const isAuthReady = !authLoading;
@@ -120,7 +136,14 @@ function RootLayoutNav() {
                     <Stack.Screen name="room/[id]" options={{ headerShown: false }} />
                     <Stack.Screen name="settings" options={{ headerShown: false }} />
                     <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+                    <Stack.Screen name="welcome" options={{ headerShown: false, animation: 'fade' }} />
                 </Stack>
+                {isMainOnboardingActive && (
+                    <OnboardingOverlay
+                        flowType="main"
+                        onNavigateTab={handleNavigateTab}
+                    />
+                )}
                 <StatusBar style="auto" />
             </ThemeProvider>
         </GestureHandlerRootView>

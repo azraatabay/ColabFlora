@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, TextInput, Modal, Switch, Alert, TouchableWithoutFeedback, Keyboard, ScrollView, Dimensions, FlatList } from 'react-native';
 import { Users, Plus, ChevronRight, Lock, Globe, RefreshCcw } from 'lucide-react-native';
+import { socialService } from '@/services/socialService';
+import { useOnboardingTarget } from '@/hooks/useOnboardingTarget';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useRouter } from 'expo-router';
@@ -44,6 +46,8 @@ const RoomCard = ({ item, theme, onPress }: any) => {
 };
 
 export default function GroupsScreen() {
+    const createRoomRef = useOnboardingTarget('onboarding-create-room');
+
     const colorScheme = useColorScheme();
     const theme = Colors[colorScheme ?? 'light'];
     const router = useRouter();
@@ -225,6 +229,7 @@ export default function GroupsScreen() {
             <View style={[styles.header, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
                 <Text style={[styles.title, { color: theme.text }]}>Ortak Çalışma Odaları</Text>
                 <TouchableOpacity
+                    ref={createRoomRef}
                     style={[styles.createButton, { backgroundColor: theme.primary }]}
                     onPress={() => {
                         if (checkLimit()) setModalVisible(true);

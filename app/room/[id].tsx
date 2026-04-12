@@ -12,6 +12,9 @@ import { useEconomyStore } from '@/store/useEconomyStore';
 import { AppText } from '@/components/AppText';
 import { SocialFeed } from '@/components/SocialFeed';
 import { socialService } from '@/services/socialService';
+import { useOnboardingStore } from '@/store/useOnboardingStore';
+import { OnboardingOverlay } from '@/components/OnboardingOverlay';
+import { useOnboardingTarget } from '@/hooks/useOnboardingTarget';
 
 // Enable LayoutAnimation on Android
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -181,6 +184,10 @@ const MemberRow = React.memo(({ item, isExpanded, onToggle, onWorkTogether, curr
 const EMPTY_MESSAGES: any[] = [];
 
 export default function RoomDetailScreen() {
+    const gardenTabRef = useOnboardingTarget('onboarding-room-garden');
+    const chatTabRef = useOnboardingTarget('onboarding-room-chat');
+    const feedTabRef = useOnboardingTarget('onboarding-room-feed');
+
     const { id } = useLocalSearchParams<{ id: string }>();
     const router = useRouter();
     const colorScheme = useColorScheme();
@@ -370,6 +377,27 @@ export default function RoomDetailScreen() {
     const [selectedPlant, setSelectedPlant] = useState<SharedPlant | null>(null);
     const [showInventoryModal, setShowInventoryModal] = useState(false);
     const flatListRef = useRef<FlatList>(null);
+
+    // Room Onboarding
+    const hasSeenRoomOnboarding = useOnboardingStore((s) => s.hasSeenRoomOnboarding);
+    const isRoomOnboardingActive = useOnboardingStore((s) => s.isRoomOnboardingActive);
+    const startRoomOnboarding = useOnboardingStore((s) => s.startRoomOnboarding);
+    const loadOnboardingState = useOnboardingStore((s) => s.loadOnboardingState);
+
+    // Trigger room onboarding when user is a member and hasn't seen it
+    useEffect(() => {
+        loadOnboardingState();
+    }, []);
+
+    useEffect(() => {
+        if (isMember && hasSeenRoomOnboarding === false) {
+            const timer = setTimeout(() => {
+                setIsMenuOpen(true);
+                startRoomOnboarding();
+            }, 1500);
+            return () => clearTimeout(timer);
+        }
+    }, [isMember, hasSeenRoomOnboarding]);
     
     // Room Management State
     const [isEditingDesc, setIsEditingDesc] = useState(false);
@@ -615,6 +643,7 @@ export default function RoomDetailScreen() {
     const emptySlots = Math.max(0, SLOT_POSITIONS.length - (room.sharedPlants || []).length);
 
     return (
+        <>
         <KeyboardAvoidingView style={[styles.container, { backgroundColor: theme.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
             {activeTab !== 'garden' && (
                 <View style={[styles.header, { backgroundColor: theme.card, borderBottomColor: theme.border, paddingTop: Math.max(insets.top, 16) + 10 }]}>
@@ -1011,15 +1040,15 @@ export default function RoomDetailScreen() {
                         <Users size={20} color={theme.text} />
                         <AppText style={[styles.menuItemText, { color: theme.text }]}>Üyeler ({enhancedMembers.length})</AppText>
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.menuItem} onPress={() => { setActiveTab('garden'); setIsMenuOpen(false); }}>
+                    <TouchableOpacity ref={gardenTabRef} style={styles.menuItem} onPress={() => { setActiveTab('garden'); setIsMenuOpen(false); }}>
                         <Sprout size={20} color={theme.primary} />
                         <AppText style={[styles.menuItemText, { color: theme.text }]}>Ortak Bahçe & Sıralama</AppText>
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.menuItem} onPress={() => { setActiveTab('chat'); setIsMenuOpen(false); }}>
+                    <TouchableOpacity ref={chatTabRef} style={styles.menuItem} onPress={() => { setActiveTab('chat'); setIsMenuOpen(false); }}>
                         <MessageSquare size={20} color={theme.tint} />
                         <AppText style={[styles.menuItemText, { color: theme.text }]}>Grup Mesajı</AppText>
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.menuItem} onPress={() => { setActiveTab('feed'); setIsMenuOpen(false); }}>
+                    <TouchableOpacity ref={feedTabRef} style={styles.menuItem} onPress={() => { setActiveTab('feed'); setIsMenuOpen(false); }}>
                         <AppText style={{ fontSize: 20 }}>📸</AppText>
                         <AppText style={[styles.menuItemText, { color: theme.text }]}>Paylaşım Alanı</AppText>
                     </TouchableOpacity>
@@ -1038,6 +1067,13 @@ export default function RoomDetailScreen() {
                 </View>
             )}
         </KeyboardAvoidingView>
+        {isRoomOnboardingActive && (
+            <OnboardingOverlay
+                flowType="room"
+                onOpenRoomMenu={() => setIsMenuOpen(true)}
+            />
+        )}
+        </>
     );
 }
 
