@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { StyleSheet, View, TouchableOpacity, ScrollView, Modal, Alert, Dimensions, ImageBackground, Platform } from 'react-native';
 import { Image } from 'expo-image';
+
+const GARDEN_BG = require('@/assets/images/bahce_zemin.png');
 import { StatusBar } from 'expo-status-bar';
 import { Droplets, Flower2, Archive, Store, Trash2 } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';
@@ -145,6 +147,10 @@ export default function GardenScreen() {
     const pendingWaterings = useRef<Record<string, { amount: number, timer: any }>>({});
 
     useEffect(() => {
+        Image.prefetch(GARDEN_BG);
+    }, []);
+
+    useEffect(() => {
         return () => {
             // Unmount olduğunda bekleyen tüm işlemleri anında backend'e yolla
             const entries = Object.entries(pendingWaterings.current);
@@ -275,10 +281,11 @@ export default function GardenScreen() {
             <StatusBar style="light" translucent backgroundColor="transparent" />
             {/* Arka Plan: Sabit Kalacak */}
             <Image
-                source={require('@/assets/images/bahce_zemin.png')}
+                source={GARDEN_BG}
                 style={StyleSheet.absoluteFillObject}
                 contentFit="cover"
                 cachePolicy="memory-disk"
+                priority="high"
                 transition={0}
             />
 
@@ -462,7 +469,7 @@ export default function GardenScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1 },
+    container: { flex: 1, backgroundColor: '#5a8a4a' },
     contentOverlay: { flex: 1, position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
     header: { paddingHorizontal: 20, paddingTop: Platform.OS === 'ios' ? 55 : 45, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     waterBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255, 255, 255, 0.6)', paddingHorizontal: 15, paddingVertical: 10, borderRadius: 20, elevation: 2 },
