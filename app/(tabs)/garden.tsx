@@ -147,10 +147,6 @@ export default function GardenScreen() {
     const pendingWaterings = useRef<Record<string, { amount: number, timer: any }>>({});
 
     useEffect(() => {
-        Image.prefetch(GARDEN_BG);
-    }, []);
-
-    useEffect(() => {
         return () => {
             // Unmount olduğunda bekleyen tüm işlemleri anında backend'e yolla
             const entries = Object.entries(pendingWaterings.current);
