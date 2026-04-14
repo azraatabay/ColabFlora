@@ -60,11 +60,12 @@ interface OnboardingState {
   skipOnboarding: () => void;
   completeMainOnboarding: () => Promise<void>;
   completeRoomOnboarding: () => Promise<void>;
+  resetForNewUser: () => Promise<void>;
 }
 
 export const useOnboardingStore = create<OnboardingState>((set, get) => ({
-  hasSeenMainOnboarding: true, // default true, load from storage will override
-  hasSeenRoomOnboarding: true,
+  hasSeenMainOnboarding: false, // AsyncStorage yüklenene kadar false (yeni kullanıcı güvenli)
+  hasSeenRoomOnboarding: false,
 
   isMainOnboardingActive: false,
   isRoomOnboardingActive: false,
@@ -171,6 +172,23 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       await AsyncStorage.setItem(ROOM_ONBOARDING_KEY, 'true');
     } catch (e) {
       console.error('[Onboarding] Failed to save room state:', e);
+    }
+  },
+
+  resetForNewUser: async () => {
+    set({
+      hasSeenMainOnboarding: false,
+      hasSeenRoomOnboarding: false,
+      isMainOnboardingActive: false,
+      isRoomOnboardingActive: false,
+      currentStep: 0,
+      isWelcomeVisible: false,
+      hasTriggeredWelcome: false,
+    });
+    try {
+      await AsyncStorage.multiRemove([MAIN_ONBOARDING_KEY, ROOM_ONBOARDING_KEY]);
+    } catch (e) {
+      console.error('[Onboarding] Failed to reset state:', e);
     }
   },
 }));

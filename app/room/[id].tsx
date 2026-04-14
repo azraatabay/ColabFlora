@@ -384,19 +384,20 @@ export default function RoomDetailScreen() {
     const startRoomOnboarding = useOnboardingStore((s) => s.startRoomOnboarding);
     const loadOnboardingState = useOnboardingStore((s) => s.loadOnboardingState);
 
-    // Trigger room onboarding when user is a member and hasn't seen it
+    // Oda verisi yüklendikten sonra, daha önce görmediyse tanıtımı başlat.
+    // loadOnboardingState async tamamlanırsa ve hasSeenRoomOnboarding true olursa
+    // cleanup otomatik timer'ı iptal eder → eski kullanıcılar tanıtımı görmez.
     useEffect(() => {
         loadOnboardingState();
     }, []);
 
     useEffect(() => {
-        if (isMember && hasSeenRoomOnboarding === false) {
-            const timer = setTimeout(() => {
-                setIsMenuOpen(true);
-                startRoomOnboarding();
-            }, 1500);
-            return () => clearTimeout(timer);
-        }
+        if (!isMember || hasSeenRoomOnboarding) return;
+        const timer = setTimeout(() => {
+            setIsMenuOpen(true);
+            startRoomOnboarding();
+        }, 800);
+        return () => clearTimeout(timer);
     }, [isMember, hasSeenRoomOnboarding]);
     
     // Room Management State

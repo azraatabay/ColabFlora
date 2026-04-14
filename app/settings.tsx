@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, Switch, TouchableOpacity, ScrollView, Alert, Share, TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth, db } from '@/firebaseConfig';
-import { sendPasswordResetEmail } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { sendPasswordResetEmail, deleteUser } from 'firebase/auth';
+import { doc, getDoc, deleteDoc, collection, getDocs, writeBatch } from 'firebase/firestore';
+import { useOnboardingStore } from '@/store/useOnboardingStore';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useThemeContext, ThemeType } from '@/context/ThemeContext';
@@ -28,6 +30,7 @@ export default function SettingsScreen() {
 
     const { theme: selectedTheme, setTheme: setSelectedTheme, fontSizeMultiplier, setFontSizeMultiplier } = useThemeContext();
     const { privacyGoalsVisible, togglePrivacy, blockedUsers, unblockUser } = useSocialStore();
+    const resetForNewUser = useOnboardingStore((s) => s.resetForNewUser);
 
     // Accordion state for Görünüm section
     const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
@@ -118,9 +121,43 @@ export default function SettingsScreen() {
                 {
                     text: "Evet, Sil",
                     style: "destructive",
-                    onPress: () => {
-                        Alert.alert("Hesabınız silindi", "Uygulamaya yeni bir kullanıcı olarak başlayabilirsiniz.");
-                        router.replace('/');
+                    onPress: async () => {
+                        const user = auth.currentUser;
+                        if (!user) return;
+                        try {
+                            const uid = user.uid;
+                            const batch = writeBatch(db);
+
+                            // Firestore: kullanıcı dökümanını sil
+                            batch.delete(doc(db, 'users', uid));
+
+                            // Firestore: kişisel bahçeyi sil
+                            const flowersSnap = await getDocs(collection(db, 'users', uid, 'plantedFlowers'));
+                            flowersSnap.forEach(d => batch.delete(d.ref));
+
+                            // Firestore: tohumları sil
+                            const seedsSnap = await getDocs(collection(db, 'users', uid, 'ownedSeeds'));
+                            seedsSnap.forEach(d => batch.delete(d.ref));
+
+                            await batch.commit();
+
+                            // AsyncStorage ve Zustand store'u sıfırla (yeni kullanıcı için temiz başlangıç)
+                            await resetForNewUser();
+
+                            // Firebase Auth: kullanıcıyı sil
+                            await deleteUser(user);
+
+                            router.replace('/');
+                        } catch (error: any) {
+                            if (error.code === 'auth/requires-recent-login') {
+                                Alert.alert(
+                                    "Yeniden Giriş Gerekli",
+                                    "Hesabınızı silmek için önce çıkış yapıp tekrar giriş yapmanız gerekiyor."
+                                );
+                            } else {
+                                Alert.alert("Hata", "Hesap silinirken bir sorun oluştu. Lütfen tekrar deneyin.");
+                            }
+                        }
                     }
                 }
             ]
