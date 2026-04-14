@@ -1028,7 +1028,7 @@ export default function RoomDetailScreen() {
 
             {/* Bottom Menu Trigger */}
             {isMember && (
-                <TouchableOpacity style={[styles.menuToggle, { backgroundColor: theme.primary, elevation: isMenuOpen ? 0 : 5 }]} onPress={() => setIsMenuOpen(!isMenuOpen)}>
+                <TouchableOpacity style={[styles.menuToggle, { backgroundColor: theme.primary, elevation: isMenuOpen ? 0 : 5 }]} onPress={() => { if (isRoomOnboardingActive) return; setIsMenuOpen(!isMenuOpen); }}>
                     {isMenuOpen ? <ChevronDown color="#000" size={24} /> : <ChevronUp color="#000" size={24} />}
                     <AppText style={{ color: '#000', fontWeight: 'bold', marginLeft: 8 }}>Oda Menüsü</AppText>
                 </TouchableOpacity>
@@ -1036,19 +1036,19 @@ export default function RoomDetailScreen() {
 
             {isMember && isMenuOpen && (
                 <View style={[styles.bottomSheet, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                    <TouchableOpacity style={styles.menuItem} onPress={() => { setActiveTab('main'); setIsMenuOpen(false); }}>
+                    <TouchableOpacity style={styles.menuItem} onPress={() => { if (isRoomOnboardingActive) return; setActiveTab('main'); setIsMenuOpen(false); }}>
                         <Users size={20} color={theme.text} />
                         <AppText style={[styles.menuItemText, { color: theme.text }]}>Üyeler ({enhancedMembers.length})</AppText>
                     </TouchableOpacity>
-                    <TouchableOpacity ref={gardenTabRef} style={styles.menuItem} onPress={() => { setActiveTab('garden'); setIsMenuOpen(false); }}>
+                    <TouchableOpacity ref={gardenTabRef} collapsable={false} style={styles.menuItem} onPress={() => { if (isRoomOnboardingActive) return; setActiveTab('garden'); setIsMenuOpen(false); }}>
                         <Sprout size={20} color={theme.primary} />
                         <AppText style={[styles.menuItemText, { color: theme.text }]}>Ortak Bahçe & Sıralama</AppText>
                     </TouchableOpacity>
-                    <TouchableOpacity ref={chatTabRef} style={styles.menuItem} onPress={() => { setActiveTab('chat'); setIsMenuOpen(false); }}>
+                    <TouchableOpacity ref={chatTabRef} collapsable={false} style={styles.menuItem} onPress={() => { if (isRoomOnboardingActive) return; setActiveTab('chat'); setIsMenuOpen(false); }}>
                         <MessageSquare size={20} color={theme.tint} />
                         <AppText style={[styles.menuItemText, { color: theme.text }]}>Grup Mesajı</AppText>
                     </TouchableOpacity>
-                    <TouchableOpacity ref={feedTabRef} style={styles.menuItem} onPress={() => { setActiveTab('feed'); setIsMenuOpen(false); }}>
+                    <TouchableOpacity ref={feedTabRef} collapsable={false} style={styles.menuItem} onPress={() => { if (isRoomOnboardingActive) return; setActiveTab('feed'); setIsMenuOpen(false); }}>
                         <AppText style={{ fontSize: 20 }}>📸</AppText>
                         <AppText style={[styles.menuItemText, { color: theme.text }]}>Paylaşım Alanı</AppText>
                     </TouchableOpacity>

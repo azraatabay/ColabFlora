@@ -54,6 +54,7 @@ export function OnboardingOverlay({
   const retryCountRef = useRef(0);
   const measureTimerRef = useRef<any>(null);
   const prevTabRef = useRef<string | undefined>();
+  const activeStepRef = useRef(currentStep);
 
   const isActive = flowType === 'main' ? isMainActive : isRoomActive;
   const steps = flowType === 'main' ? MAIN_ONBOARDING_STEPS : ROOM_ONBOARDING_STEPS;
@@ -73,7 +74,10 @@ export function OnboardingOverlay({
       return;
     }
 
+    const stepAtCallTime = activeStepRef.current;
     measureOnboardingTarget(currentStepConfig.targetId, (x, y, width, height) => {
+      // Stale callback koruması: ölçüm başladığında hangi adımdaydık?
+      if (activeStepRef.current !== stepAtCallTime) return;
       setTargetRect(prev => {
         if (prev && Math.abs(prev.x - x) < 2 && Math.abs(prev.y - y) < 2 && Math.abs(prev.width - width) < 2 && Math.abs(prev.height - height) < 2) {
           return prev; // Aynıysa referansı koru (Gereksiz render döngülerini engelle)
@@ -123,10 +127,9 @@ export function OnboardingOverlay({
     }
 
     // Reset and re-measure
+    activeStepRef.current = currentStep;
     setTargetRect(null);
-    setTooltipLayout(null);
     setFallbackActive(false);
-    opacityAnim.setValue(0);
     retryCountRef.current = 0;
 
     // Dinamik Navigation Delay
@@ -136,7 +139,7 @@ export function OnboardingOverlay({
     if (currentStepConfig.tab !== prevTabRef.current) {
         delay = 1500; // Sekme değişimi
     } else if (flowType === 'room' && isStepChanged) {
-        delay = 600; // Oda içi menü/buton animasyonlarının bitmesini bekle
+        delay = 300; // Oda menüsü kapalı kaldığından kısa gecikme yeterli
     }
     
     const timer = setTimeout(tryMeasure, delay);
